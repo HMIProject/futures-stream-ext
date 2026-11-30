@@ -22,8 +22,9 @@ use super::StreamExt;
 /// When the stream ends.
 #[derive(Debug, Clone, Copy)]
 enum Mode {
-    /// After both the outer stream and the current inner stream ended.
-    Exhaustive,
+    /// After both the outer stream and the current inner stream ended, i.e. the
+    /// last outer item remains in effect after the outer stream ended.
+    Latched,
     /// As soon as the outer stream ended, dropping the current inner stream.
     Scoped,
 }
@@ -42,7 +43,7 @@ pin_project! {
         #[pin]
         inner: Option<U>,
 
-        // `None` after the outer stream ended. In `Mode::Exhaustive` this drops the
+        // `None` after the outer stream ended. In `Mode::Latched` this drops the
         // captured state early, while the last inner stream might still be active.
         // In `Mode::Scoped` it is dropped together with the inner stream.
         switch_to: Option<F>,
@@ -74,7 +75,7 @@ impl<St, U, F> SwitchMap<St, U, F> {
     where
         St: Stream,
     {
-        Self::with_mode(outer, switch_to, Mode::Exhaustive)
+        Self::with_mode(outer, switch_to, Mode::Latched)
     }
 
     pub(super) fn new_scoped(outer: St, switch_to: F) -> Self
