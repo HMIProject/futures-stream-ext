@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `StreamExt::combine_latest()` yields the latest items of two streams as a pair whenever either of them yields a new item, like `combineLatest` in RxJS.
+  The last item of a stream that ended remains in effect until both streams ended.
+- `StreamExt::combine_latest_scoped()` combines the latest items like `combine_latest()`, but ends as soon as either stream ended.
+
 ## [0.7.1] - 2026-11-27
 
 ### Added

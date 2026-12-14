@@ -15,6 +15,9 @@ use std::{
 
 use futures_util::{Stream, stream::Fuse};
 
+mod combine_latest;
+pub use self::combine_latest::CombineLatest;
+
 mod debounce;
 pub use self::debounce::Debounce;
 
@@ -157,7 +160,7 @@ fn pending_and_wake_if<T>(cx: &mut Context<'_>, stream_maybe_ready: bool) -> Pol
 /// invocation. This prevents an endless loop for input streams that are always
 /// ready.
 ///
-/// - [`Debounce`], [`Throttle`] and [`SwitchMap`] default to
+/// - [`Debounce`], [`Throttle`], [`SwitchMap`] and [`CombineLatest`] default to
 ///   [`NonZeroUsize::MIN`]. They consume the items that are ready at the same
 ///   time, but only act on the latest one.
 /// - The `dedup` streams, e.g. [`Dedup`], have no limit by default. Like
@@ -525,6 +528,132 @@ pub trait StreamExt: Stream {
         F: FnMut(Self::Item) -> U,
     {
         SwitchMap::new_scoped(self, switch_to)
+    }
+
+    /// Combines the latest items of this stream and another stream.
+    ///
+    /// Yields a pair of clones of the latest items of both input streams whenever
+    /// either of them yields a new item, but only after both of them yielded their
+    /// first item. Equivalent to `combineLatest` in RxJS.
+    ///
+    /// Ends after both input streams ended. An input stream that ended is not
+    /// considered as stale, i.e. its last item remains in effect and is combined with
+    /// the new items of the other input stream. Ends immediately if an input stream
+    /// ended without yielding any items, because no pair could be created anymore.
+    ///
+    /// In the following marble diagram, time passes from left to right and `|` marks
+    /// the end of a stream. The result items `A` to `E` are the pairs `(a, 1)`,
+    /// `(b, 1)`, `(b, 2)`, `(c, 2)`, and `(c, 3)`:
+    ///
+    /// ```text
+    /// first:   --a-----b-----c--|
+    /// second:  -----1-----2--------3--|
+    /// result:  -----A--B--C--D-----E--|
+    /// ```
+    ///
+    /// The item `a` is not yielded on its own, because `second` has not yielded an
+    /// item yet. The item `c` remains in effect after `first` ended and is combined
+    /// with `3`.
+    ///
+    /// Use `combine_latest()` to derive a state from multiple input streams that each
+    /// yield the current value of some state, e.g. configuration and status updates.
+    /// Wrap the items in an [`Arc`](std::sync::Arc) if cloning them is expensive.
+    ///
+    /// # Choosing `max_ready_count`
+    ///
+    /// See [Polling ready items](StreamExt#polling-ready-items) and
+    /// [`CombineLatest::yield_after()`]. The value affects the result whenever an
+    /// input stream yields multiple items at the same time. Only the latest of up to
+    /// `max_ready_count` ready items of each input stream is combined. Items that are
+    /// ready on both input streams at the same time are combined into a single pair,
+    /// not into one pair per item like in RxJS:
+    ///
+    /// ```
+    /// use std::num::NonZeroUsize;
+    ///
+    /// use futures_stream_ext::StreamExt as _;
+    /// use futures_util::{FutureExt as _, StreamExt as _, stream};
+    ///
+    /// let combine_latest = |max_ready_count| {
+    ///     stream::iter([1, 2])
+    ///         .combine_latest(stream::iter(['a', 'b']))
+    ///         .yield_after(max_ready_count)
+    ///         .collect::<Vec<_>>()
+    ///         .now_or_never()
+    ///         .unwrap()
+    /// };
+    /// assert_eq!(combine_latest(NonZeroUsize::MIN), [(1, 'a'), (2, 'b')]);
+    /// assert_eq!(combine_latest(NonZeroUsize::MAX), [(2, 'b')]);
+    /// ```
+    ///
+    /// # Difference to `zip()`
+    ///
+    /// [`zip()`](futures_util::StreamExt::zip) also yields pairs, but combines the
+    /// n-th items of both input streams. It waits for a new item of each input stream
+    /// before yielding the next pair, and ends as soon as either input stream ended.
+    /// `combine_latest()` yields a new pair as soon as either input stream yields a new
+    /// item and reuses the latest item of the other one.
+    ///
+    /// See also: [`combine_latest_scoped()`](Self::combine_latest_scoped)
+    fn combine_latest<St>(self, other: St) -> CombineLatest<Self, St>
+    where
+        Self: Sized,
+        Self::Item: Clone,
+        St: Stream,
+        St::Item: Clone,
+    {
+        CombineLatest::new(self, other)
+    }
+
+    /// Combines the latest items of this stream and another stream until either of them
+    /// ends.
+    ///
+    /// Like [`combine_latest()`](Self::combine_latest), but ends as soon as either input
+    /// stream ended. Use this variant if each input stream controls the lifetime of the
+    /// combined state, i.e. if the last item of an input stream becomes invalid when the
+    /// stream ends.
+    ///
+    /// The marble diagram uses the same input as the one of
+    /// [`combine_latest()`](Self::combine_latest):
+    ///
+    /// ```text
+    /// first:   --a-----b-----c--|
+    /// second:  -----1-----2--------3--|
+    /// result:  -----A--B--C--D--|
+    /// ```
+    ///
+    /// The result ends together with `first`, and `3` is not combined anymore.
+    ///
+    /// An update that is ready together with the end of an input stream is discarded,
+    /// because the end is observed during the same invocation. Like for
+    /// [`switch_map_scoped()`](Self::switch_map_scoped), this depends on
+    /// `max_ready_count`, see [`CombineLatest::yield_after()`]:
+    ///
+    /// ```
+    /// use std::num::NonZeroUsize;
+    ///
+    /// use futures_stream_ext::StreamExt as _;
+    /// use futures_util::{FutureExt as _, StreamExt as _, stream};
+    ///
+    /// let combine_latest = |max_ready_count| {
+    ///     stream::iter([1, 2])
+    ///         .combine_latest_scoped(stream::iter(['a', 'b']))
+    ///         .yield_after(max_ready_count)
+    ///         .collect::<Vec<_>>()
+    ///         .now_or_never()
+    ///         .unwrap()
+    /// };
+    /// assert_eq!(combine_latest(NonZeroUsize::MIN), [(1, 'a'), (2, 'b')]);
+    /// assert_eq!(combine_latest(NonZeroUsize::MAX), []);
+    /// ```
+    fn combine_latest_scoped<St>(self, other: St) -> CombineLatest<Self, St>
+    where
+        Self: Sized,
+        Self::Item: Clone,
+        St: Stream,
+        St::Item: Clone,
+    {
+        CombineLatest::new_scoped(self, other)
     }
 
     /// Yields a final item after this stream ended.
