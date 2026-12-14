@@ -24,6 +24,9 @@ and are modeled after their [RxJS](https://rxjs.dev) counterparts:
   (`switchMap`)
 - `switch_map_scoped()`: like `switch_map()`, but end and drop the current inner stream as
   soon as the outer stream ended
+- `combine_latest()`: yield the latest items of two streams as a pair whenever either one
+  yields (`combineLatest`)
+- `combine_latest_scoped()`: like `combine_latest()`, but end as soon as either stream ended
 - `end_with()`, `end_with_if_nonempty()`: yield a final item after the stream ended (`endWith`)
 - `default_if_empty()`, `default_if_empty_with()`: yield a single item if the stream ended empty
   (`defaultIfEmpty`)

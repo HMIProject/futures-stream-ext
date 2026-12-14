@@ -215,6 +215,110 @@ async fn switch_map_should_limit_polling_of_ready_outer_items() {
     assert_eq!(vec![2, 5], actual);
 }
 
+#[test]
+fn combine_latest_waits_for_first_item_of_both_streams() {
+    let first = Rc::new(RefCell::new(VecDeque::from([1])));
+    let second = Rc::new(RefCell::new(VecDeque::new()));
+    let mut stream = queued_stream(&first).combine_latest(queued_stream(&second));
+    assert_eq!(poll_next(&mut stream), Poll::Pending);
+
+    first.borrow_mut().push_back(2);
+    assert_eq!(poll_next(&mut stream), Poll::Pending);
+
+    second.borrow_mut().push_back(10);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some((2, 10))));
+    // Each update is yielded only once.
+    assert_eq!(poll_next(&mut stream), Poll::Pending);
+
+    first.borrow_mut().push_back(3);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some((3, 10))));
+    second.borrow_mut().push_back(20);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some((3, 20))));
+    assert!(!stream.is_terminated());
+}
+
+#[test]
+fn combine_latest_keeps_last_item_of_ended_stream() {
+    let first = Rc::new(RefCell::new(VecDeque::from([Some(1), None])));
+    let second = Rc::new(RefCell::new(VecDeque::from([Some(10)])));
+    let mut stream = closable_queued_stream(&first)
+        .combine_latest(closable_queued_stream(&second))
+        .yield_after(NonZeroUsize::MAX);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some((1, 10))));
+    // The first stream ended, the second one continues.
+    assert_eq!(poll_next(&mut stream), Poll::Pending);
+    assert!(!stream.is_terminated());
+
+    second.borrow_mut().push_back(Some(20));
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some((1, 20))));
+
+    second.borrow_mut().extend([Some(30), None]);
+    // The final update is yielded together with the end of both streams.
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some((1, 30))));
+    assert!(stream.is_terminated());
+    assert_eq!(poll_next(&mut stream), Poll::Ready(None));
+}
+
+#[test]
+fn combine_latest_ends_if_a_stream_ended_empty() {
+    let first = Rc::new(RefCell::new(VecDeque::from([None])));
+    let second = Rc::new(RefCell::new(VecDeque::from([Some(10)])));
+    let mut stream = closable_queued_stream(&first).combine_latest(closable_queued_stream(&second));
+    assert_eq!(poll_next(&mut stream), Poll::Ready(None));
+    assert!(stream.is_terminated());
+}
+
+#[test]
+fn combine_latest_scoped_ends_as_soon_as_either_stream_ended() {
+    let first = Rc::new(RefCell::new(VecDeque::from([Some(1)])));
+    let second = Rc::new(RefCell::new(VecDeque::from([Some(10)])));
+    let mut stream =
+        closable_queued_stream(&first).combine_latest_scoped(closable_queued_stream(&second));
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some((1, 10))));
+
+    // The update that arrives together with the end is discarded.
+    first.borrow_mut().push_back(Some(2));
+    first.borrow_mut().push_back(None);
+    let mut stream = stream.yield_after(NonZeroUsize::MAX);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(None));
+    assert!(stream.is_terminated());
+}
+
+#[test]
+fn combine_latest_accepts_streams_that_are_not_unpin() {
+    let first = stream::once(async { 1 });
+    let second = stream::once(async { 10 });
+    assert_not_unpin(&first);
+    assert_not_unpin(&second);
+    let mut stream = pin!(first.combine_latest(second));
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some((1, 10))));
+    assert_eq!(poll_next(&mut stream), Poll::Ready(None));
+}
+
+#[test]
+fn combine_latest_size_hint() {
+    let stream = stream::iter([1, 2]).combine_latest(stream::iter([10, 20, 30]));
+    assert_eq!(stream.size_hint(), (0, Some(5)));
+    let stream = stream::iter([1, 2]).combine_latest(stream::repeat(0));
+    assert_eq!(stream.size_hint(), (0, None));
+    let stream = stream::empty::<u32>().combine_latest(stream::pending::<u32>());
+    let mut stream = pin!(stream);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(None));
+    assert_eq!(stream.size_hint(), (0, Some(0)));
+}
+
+#[tokio::test]
+async fn combine_latest_should_limit_polling_of_ready_items() {
+    // Both input streams are always ready and never finish.
+    let actual = stream::iter(0..)
+        .combine_latest(stream::repeat(0))
+        .yield_after(NonZeroUsize::new(3).unwrap())
+        .take(2)
+        .collect::<Vec<_>>()
+        .await;
+    assert_eq!(vec![(2, 0), (5, 0)], actual);
+}
+
 struct WakeFlag(AtomicBool);
 
 impl WakeFlag {
@@ -763,6 +867,19 @@ fn queued_stream(queue: &Rc<RefCell<VecDeque<u32>>>) -> impl stream::Stream<Item
     stream::poll_fn(move |_cx| match queue.borrow_mut().pop_front() {
         Some(item) => Poll::Ready(Some(item)),
         None => Poll::Pending,
+    })
+}
+
+/// Like [`queued_stream()`], but `None` ends the stream.
+fn closable_queued_stream(
+    queue: &Rc<RefCell<VecDeque<Option<u32>>>>,
+) -> impl stream::Stream<Item = u32> + Unpin {
+    let queue = Rc::clone(queue);
+    stream::poll_fn(move |_cx| {
+        queue
+            .borrow_mut()
+            .pop_front()
+            .map_or(Poll::Pending, Poll::Ready)
     })
 }
 
