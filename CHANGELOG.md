@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   This only affects their `Debug` output.
 - `SwitchMap` drops the outer stream as soon as it ended, instead of keeping it until the last inner stream ended and the `SwitchMap` is dropped.
 
+### Fixed
+
+- Resetting a `tokio::time::Sleep` with a huge duration, e.g. `Duration::MAX`, no longer panics.
+  `debounce()` panicked on the second item and `TokioIntervalThrottler` on the second interval.
+
 ## [0.7.1] - 2026-11-27
 
 ### Added

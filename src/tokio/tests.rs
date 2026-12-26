@@ -5,6 +5,8 @@
 
 mod debounce;
 
+mod sleep;
+
 mod throttle;
 
 mod test_util;
