@@ -45,9 +45,9 @@ pin_project! {
     /// not remain valid.
     #[derive(Debug)]
     #[must_use = "streams do nothing unless polled"]
-    pub struct Latched<S> {
+    pub struct Latched<St> {
         #[pin]
-        stream: S,
+        stream: St,
     }
 }
 
@@ -56,14 +56,14 @@ pin_project! {
 #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
 pub type BoxLatched<'a, T> = Latched<BoxStream<'a, T>>;
 
-impl<S> Latched<S> {
+impl<St> Latched<St> {
     /// Marks a stream whose last item remains valid after the stream ended.
     ///
     /// Asserts that either the stream never ends or that its last item remains valid
     /// indefinitely, e.g. because the stream already yields an invalidating item before
     /// it ends. Prefer one of the other constructors, which do not depend on such an
     /// assertion.
-    pub const fn new(stream: S) -> Self {
+    pub const fn new(stream: St) -> Self {
         Self { stream }
     }
 
@@ -72,22 +72,22 @@ impl<S> Latched<S> {
     /// Only needed if the consumer requires a concrete stream type. The marker itself
     /// implements [`Stream`].
     #[must_use]
-    pub fn into_inner(self) -> S {
+    pub fn into_inner(self) -> St {
         self.stream
     }
 }
 
-impl<S> Latched<S>
+impl<St> Latched<St>
 where
-    S: Stream,
+    St: Stream,
 {
     /// Maps each item without dropping the marker.
     ///
     /// Mapping items one-to-one does not affect the end of the stream. `f` must
     /// map an invalidating item to an invalidating item, e.g. an error to an error.
-    pub fn map<T, F>(self, f: F) -> Latched<Map<S, F>>
+    pub fn map<T, F>(self, f: F) -> Latched<Map<St, F>>
     where
-        F: FnMut(S::Item) -> T,
+        F: FnMut(St::Item) -> T,
     {
         Latched {
             stream: self.stream.map(f),
@@ -97,9 +97,9 @@ where
     /// Boxes the inner stream without dropping the marker.
     #[cfg(feature = "alloc")]
     #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
-    pub fn boxed<'a>(self) -> BoxLatched<'a, S::Item>
+    pub fn boxed<'a>(self) -> BoxLatched<'a, St::Item>
     where
-        S: Send + 'a,
+        St: Send + 'a,
     {
         Latched {
             stream: self.stream.boxed(),
@@ -125,11 +125,11 @@ where
     pub fn switch_map<U, E, F>(
         self,
         mut switch_to: F,
-    ) -> Latched<SwitchMap<S, EndWith<U, E>, impl FnMut(S::Item) -> EndWith<U, E>>>
+    ) -> Latched<SwitchMap<St, EndWith<U, E>, impl FnMut(St::Item) -> EndWith<U, E>>>
     where
         U: Stream,
         E: MakeItem<U::Item>,
-        F: FnMut(S::Item) -> (Latched<U>, E),
+        F: FnMut(St::Item) -> (Latched<U>, E),
     {
         Latched {
             stream: self.stream.switch_map(move |item| {
@@ -144,9 +144,9 @@ where
     /// The last item that is yielded equals the last item of this stream.
     ///
     /// See also: [`dedup()`](crate::StreamExt::dedup)
-    pub fn dedup(self) -> Latched<Dedup<S>>
+    pub fn dedup(self) -> Latched<Dedup<St>>
     where
-        S::Item: Clone + PartialEq,
+        St::Item: Clone + PartialEq,
     {
         Latched {
             stream: self.stream.dedup(),
@@ -160,10 +160,10 @@ where
     /// this stream.
     ///
     /// See also: [`dedup_by_some_key()`](crate::StreamExt::dedup_by_some_key)
-    pub fn dedup_by_some_key<K, F>(self, key_fn: F) -> Latched<DedupBySomeKey<S, K, F>>
+    pub fn dedup_by_some_key<K, F>(self, key_fn: F) -> Latched<DedupBySomeKey<St, K, F>>
     where
         K: Clone + PartialEq,
-        F: FnMut(&S::Item) -> Option<&K>,
+        F: FnMut(&St::Item) -> Option<&K>,
     {
         Latched {
             stream: self.stream.dedup_by_some_key(key_fn),
@@ -174,9 +174,9 @@ where
     ///
     /// Combine with [`right_stream()`](Self::right_stream) of another latched stream to
     /// return either of two latched stream types.
-    pub fn left_stream<B>(self) -> Latched<Either<S, B>>
+    pub fn left_stream<B>(self) -> Latched<Either<St, B>>
     where
-        B: Stream<Item = S::Item>,
+        B: Stream<Item = St::Item>,
     {
         Latched {
             stream: self.stream.left_stream(),
@@ -186,9 +186,9 @@ where
     /// Wraps the inner stream into the right variant of [`Either`] without dropping the marker.
     ///
     /// See also: [`left_stream()`](Self::left_stream)
-    pub fn right_stream<A>(self) -> Latched<Either<A, S>>
+    pub fn right_stream<A>(self) -> Latched<Either<A, St>>
     where
-        A: Stream<Item = S::Item>,
+        A: Stream<Item = St::Item>,
     {
         Latched {
             stream: self.stream.right_stream(),
@@ -196,21 +196,21 @@ where
     }
 }
 
-impl<S> Latched<Either<S, S>> {
+impl<St> Latched<Either<St, St>> {
     /// Unwraps either variant of the same stream type without dropping the marker.
     ///
     /// See also: [`Either::into_inner()`]
-    pub fn either_into_inner(self) -> Latched<S> {
+    pub fn either_into_inner(self) -> Latched<St> {
         Latched {
             stream: self.stream.into_inner(),
         }
     }
 }
 
-impl<S, F> Latched<EndWith<S, F>>
+impl<St, F> Latched<EndWith<St, F>>
 where
-    S: Stream,
-    F: MakeItem<S::Item>,
+    St: Stream,
+    F: MakeItem<St::Item>,
 {
     /// Marks a stream whose last item becomes invalid when the stream ends.
     ///
@@ -218,7 +218,7 @@ where
     /// invalidates the last item of `stream`.
     ///
     /// See also: [`end_with()`](crate::StreamExt::end_with)
-    pub fn end_with(stream: S, make_item: F) -> Self {
+    pub fn end_with(stream: St, make_item: F) -> Self {
         Self {
             stream: stream.end_with(make_item),
         }
@@ -229,7 +229,7 @@ where
     /// Without a last item, there is nothing that could become invalid.
     ///
     /// See also: [`end_with_if_nonempty()`](crate::StreamExt::end_with_if_nonempty)
-    pub fn end_with_if_nonempty(stream: S, make_item: F) -> Self {
+    pub fn end_with_if_nonempty(stream: St, make_item: F) -> Self {
         Self {
             stream: stream.end_with_if_nonempty(make_item),
         }
@@ -268,11 +268,11 @@ impl<T> Latched<Pending<T>> {
     }
 }
 
-impl<S> Stream for Latched<S>
+impl<St> Stream for Latched<St>
 where
-    S: Stream,
+    St: Stream,
 {
-    type Item = S::Item;
+    type Item = St::Item;
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         self.project().stream.poll_next(cx)
@@ -283,9 +283,9 @@ where
     }
 }
 
-impl<S> FusedStream for Latched<S>
+impl<St> FusedStream for Latched<St>
 where
-    S: FusedStream,
+    St: FusedStream,
 {
     fn is_terminated(&self) -> bool {
         self.stream.is_terminated()
