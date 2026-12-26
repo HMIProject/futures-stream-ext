@@ -37,7 +37,8 @@ pin_project! {
         pending_item: Option<St::Item>,
 
         // Created on demand and reused afterwards.
-        // Always `Some` while `pending_item` is `Some`.
+        // Always `Some` while `pending_item` is `Some` and `None` after `stream`
+        // has finished.
         #[pin]
         sleep: Option<S>,
     }
@@ -87,17 +88,23 @@ where
         let (latest_item, stream_maybe_ready) =
             poll_latest_ready(stream.as_mut(), cx, *max_ready_count);
 
-        // Replace the pending item and restart the delay.
-        if let Some(latest_item) = latest_item {
-            *pending_item = Some(latest_item);
-            reset_or_sleep(sleep.as_mut(), *delay);
+        // Replace the pending item.
+        let restart_delay = latest_item.is_some();
+        if restart_delay {
+            *pending_item = latest_item;
         }
 
         if stream.is_terminated() {
             // Stream has finished. No newer item can arrive that would replace
             // the pending item, so yield it immediately without waiting for the
             // delay to elapse. Ends the stream if no item is pending.
+            // Drop the sleep to not wake up the task needlessly later.
+            sleep.set(None);
             return Poll::Ready(pending_item.take());
+        }
+
+        if restart_delay {
+            reset_or_sleep(sleep.as_mut(), *delay);
         }
 
         if pending_item.is_none() {
