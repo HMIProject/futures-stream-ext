@@ -170,18 +170,24 @@ where
     ///
     /// Combine with [`right_stream()`](Self::right_stream) of another latched stream to
     /// return either of two latched stream types.
-    pub fn left_stream<B>(self) -> Latched<Either<S, B>> {
+    pub fn left_stream<B>(self) -> Latched<Either<S, B>>
+    where
+        B: Stream<Item = S::Item>,
+    {
         Latched {
-            stream: Either::Left(self.stream),
+            stream: self.stream.left_stream(),
         }
     }
 
     /// Wraps the inner stream into the right variant of [`Either`] without dropping the marker.
     ///
     /// See also: [`left_stream()`](Self::left_stream)
-    pub fn right_stream<A>(self) -> Latched<Either<A, S>> {
+    pub fn right_stream<A>(self) -> Latched<Either<A, S>>
+    where
+        A: Stream<Item = S::Item>,
+    {
         Latched {
-            stream: Either::Right(self.stream),
+            stream: self.stream.right_stream(),
         }
     }
 }
