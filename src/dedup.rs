@@ -11,6 +11,8 @@ use std::{
 use futures_util::{Stream, stream::FusedStream};
 use pin_project_lite::pin_project;
 
+use crate::pending_and_wake_if;
+
 /// Stateful predicate for filtering stream items synchronously.
 trait FilterState<T> {
     /// Updates the state and returns `true` if `next_item` should be passed through.
@@ -27,8 +29,7 @@ pin_project! {
         #[pin]
         stream: St,
         state: State,
-        // Unlimited if `None`.
-        max_ready_count: Option<NonZeroUsize>,
+        max_ready_count: NonZeroUsize,
     }
 }
 
@@ -37,7 +38,7 @@ impl<St, State> FilterStatefulSync<St, State> {
         Self {
             stream,
             state,
-            max_ready_count: None,
+            max_ready_count: NonZeroUsize::MAX,
         }
     }
 }
@@ -51,22 +52,16 @@ where
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let mut this = self.project();
-        let max_ready_count = *this.max_ready_count;
-        let mut ready_count = 0;
-        loop {
+        for _ in 0..this.max_ready_count.get() {
             let Some(next_item) = ready!(this.stream.as_mut().poll_next(cx)) else {
                 return Poll::Ready(None);
             };
             if this.state.filter_next(&next_item) {
                 return Poll::Ready(Some(next_item));
             }
-            ready_count += 1;
-            if max_ready_count.is_some_and(|max| ready_count >= max.get()) {
-                // Yield to the executor and continue during the next invocation.
-                cx.waker().wake_by_ref();
-                return Poll::Pending;
-            }
         }
+        // Yield to the executor and continue during the next invocation.
+        pending_and_wake_if(cx, true)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -103,7 +98,7 @@ macro_rules! impl_filter_wrapper {
             /// See [Polling ready items](crate::StreamExt#polling-ready-items)
             /// for how to choose `max_ready_count`.
             pub const fn yield_after(mut self, max_ready_count: NonZeroUsize) -> Self {
-                self.inner.max_ready_count = Some(max_ready_count);
+                self.inner.max_ready_count = max_ready_count;
                 self
             }
         }

@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `Debounce` drops its sleep as soon as the input stream ended.
   A finished stream no longer keeps a timer registered that would wake up the task needlessly.
+- The `dedup` stream types represent the default of no limit by `NonZeroUsize::MAX`, like the other combinators.
+  This only affects their `Debug` output.
 
 ## [0.7.1] - 2026-11-27
 
