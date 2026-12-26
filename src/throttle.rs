@@ -14,7 +14,18 @@ use futures_util::{
 };
 use pin_project_lite::pin_project;
 
-use crate::{IntervalEdge, Sleep, pending_and_wake_if, poll_latest_ready, reset_or_sleep};
+use crate::{
+    Sleep,
+    poll::{pending_and_wake_if, poll_latest_ready},
+    sleep::reset_or_sleep,
+};
+
+/// Interval edge trigger variants
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum IntervalEdge {
+    Leading,
+    Trailing,
+}
 
 /// Throttling strategy of [`Throttle`].
 ///

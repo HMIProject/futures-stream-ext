@@ -14,7 +14,7 @@ use futures_util::{
 };
 use pin_project_lite::pin_project;
 
-use crate::{pending_and_wake_if, poll_latest_ready};
+use crate::poll::{pending_and_wake_if, poll_latest_ready};
 
 #[cfg(doc)]
 use super::StreamExt;

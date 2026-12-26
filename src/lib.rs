@@ -6,14 +6,11 @@
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
-use std::{
-    num::NonZeroUsize,
-    pin::Pin,
-    task::{Context, Poll},
-    time::Duration,
-};
+#[cfg(doc)]
+use std::num::NonZeroUsize;
+use std::time::Duration;
 
-use futures_util::{Stream, stream::Fuse};
+use futures_util::Stream;
 
 mod debounce;
 pub use self::debounce::Debounce;
@@ -27,119 +24,20 @@ pub use self::end_with::EndWith;
 mod make_item;
 pub use self::make_item::{DefaultItem, MakeItem};
 
+mod poll;
+
+mod sleep;
+pub use self::sleep::{Sleep, next_period_delay};
+
 mod switch_map;
 pub use self::switch_map::SwitchMap;
 
 mod throttle;
-pub use self::throttle::{IntervalThrottler, Throttle, Throttler};
+pub use self::throttle::{IntervalEdge, IntervalThrottler, Throttle, Throttler};
 
 #[cfg(feature = "tokio")]
 #[cfg_attr(docsrs, doc(cfg(feature = "tokio")))]
 pub mod tokio;
-
-/// Interval edge trigger variants
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum IntervalEdge {
-    Leading,
-    Trailing,
-}
-
-pub trait Sleep: Future<Output = ()> + Sized {
-    /// Suspends the task for the given duration.
-    fn sleep(duration: Duration) -> Self;
-
-    /// Restarts the sleep to elapse after the given duration from now.
-    ///
-    /// Might be invoked both before and after the sleep has elapsed.
-    ///
-    /// The default implementation replaces `self` with a new sleep.
-    /// Override it if the sleep could be reset more efficiently,
-    /// e.g. by reusing an already registered timer.
-    fn reset(mut self: Pin<&mut Self>, duration: Duration) {
-        self.set(Self::sleep(duration));
-    }
-
-    /// Restarts the elapsed sleep for the next period of a fixed schedule.
-    ///
-    /// The next deadline should be the previous deadline plus `period`,
-    /// independent of when the sleep has been polled. Missed periods
-    /// should be skipped.
-    ///
-    /// The default implementation invokes [`reset()`](Self::reset) and
-    /// starts the next period from now, i.e. the schedule may drift.
-    /// Implementations that know their deadline should override it
-    /// by using [`next_period_delay()`].
-    fn reset_next_period(self: Pin<&mut Self>, period: Duration) {
-        self.reset(period);
-    }
-}
-
-/// Delay until the next deadline on a fixed schedule with missed periods skipped.
-///
-/// The `elapsed` argument is the time that has passed since the previous
-/// deadline.
-///
-/// Similar to `tokio::time::MissedTickBehavior::Skip`, but without
-/// any tolerance for slightly delayed ticks.
-///
-/// # Panics
-///
-/// Panics if `period` is zero.
-#[must_use]
-pub fn next_period_delay(elapsed: Duration, period: Duration) -> Duration {
-    assert!(!period.is_zero());
-    if elapsed < period {
-        return period.saturating_sub(elapsed);
-    }
-    // Skip missed periods and align with the schedule.
-    let behind_nanos = elapsed.as_nanos() % period.as_nanos();
-    let behind =
-        Duration::from_nanos(u64::try_from(behind_nanos).expect("remainder is less than period"));
-    period.saturating_sub(behind)
-}
-
-/// Resets the sleep or creates a new one if none exists yet.
-fn reset_or_sleep<S: Sleep>(mut sleep: Pin<&mut Option<S>>, duration: Duration) {
-    if let Some(sleep) = sleep.as_mut().as_pin_mut() {
-        sleep.reset(duration);
-    } else {
-        sleep.set(Some(S::sleep(duration)));
-    }
-}
-
-/// Polls the latest ready item from the stream.
-///
-/// Continues polling the stream while ready, but at most `max_ready_count`
-/// times in a row to prevent endless loops for streams that are always ready.
-/// The fused stream is never polled again after it has finished.
-///
-/// Returns the last ready item, if any, and whether the stream might still
-/// be ready.
-fn poll_latest_ready<St: Stream>(
-    mut stream: Pin<&mut Fuse<St>>,
-    cx: &mut Context<'_>,
-    max_ready_count: NonZeroUsize,
-) -> (Option<St::Item>, bool) {
-    let mut latest_item = None;
-    for _ in 0..max_ready_count.get() {
-        let Poll::Ready(Some(next_item)) = stream.as_mut().poll_next(cx) else {
-            return (latest_item, false);
-        };
-        latest_item = Some(next_item);
-    }
-    (latest_item, true)
-}
-
-/// Returns `Pending` and wakes the task if the stream might still be ready.
-///
-/// The self-wake ensures that polling the stream continues. It is not needed
-/// when returning `Ready`, because the consumer will poll again anyway.
-fn pending_and_wake_if<T>(cx: &mut Context<'_>, stream_maybe_ready: bool) -> Poll<T> {
-    if stream_maybe_ready {
-        cx.waker().wake_by_ref();
-    }
-    Poll::Pending
-}
 
 /// Extension trait for [`Stream`].
 ///

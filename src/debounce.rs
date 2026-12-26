@@ -14,7 +14,11 @@ use futures_util::{
 };
 use pin_project_lite::pin_project;
 
-use crate::{Sleep, pending_and_wake_if, poll_latest_ready, reset_or_sleep};
+use crate::{
+    Sleep,
+    poll::{pending_and_wake_if, poll_latest_ready},
+    sleep::reset_or_sleep,
+};
 
 pin_project! {
     /// Result of [`StreamExt::debounce_with_sleep()`](crate::StreamExt::debounce_with_sleep).
