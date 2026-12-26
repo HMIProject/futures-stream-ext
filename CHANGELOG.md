@@ -13,7 +13,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The stream type `Latched` marks streams whose last item remains valid after they ended.
-  Create it with e.g. `Latched::end_with()`, which appends an invalidating item, or assert the guarantee with `Latched::new()`.
   Its own combinators, e.g. `map()` and `switch_map()`, preserve the marker.
   `BoxLatched` is its boxed variant, created by `Latched::boxed()`.
 
