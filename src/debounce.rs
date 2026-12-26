@@ -43,7 +43,7 @@ pin_project! {
     }
 }
 
-impl<St: Stream, S: Sleep> Debounce<St, S> {
+impl<St: Stream, S> Debounce<St, S> {
     pub(crate) fn new(stream: St, delay: Duration) -> Self {
         Self {
             stream: stream.fuse(),
@@ -53,9 +53,7 @@ impl<St: Stream, S: Sleep> Debounce<St, S> {
             sleep: None,
         }
     }
-}
 
-impl<St: Stream, S> Debounce<St, S> {
     /// Yields to the executor after consuming `max_ready_count` consecutive
     /// ready items of the input stream.
     ///

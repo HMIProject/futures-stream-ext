@@ -70,25 +70,16 @@ where
     }
 }
 
-impl<St, U, F> SwitchMap<St, U, F> {
-    pub(super) fn new(outer: St, switch_to: F) -> Self
-    where
-        St: Stream,
-    {
+impl<St: Stream, U, F> SwitchMap<St, U, F> {
+    pub(super) fn new(outer: St, switch_to: F) -> Self {
         Self::with_mode(outer, switch_to, Mode::Latched)
     }
 
-    pub(super) fn new_scoped(outer: St, switch_to: F) -> Self
-    where
-        St: Stream,
-    {
+    pub(super) fn new_scoped(outer: St, switch_to: F) -> Self {
         Self::with_mode(outer, switch_to, Mode::Scoped)
     }
 
-    fn with_mode(outer: St, switch_to: F, mode: Mode) -> Self
-    where
-        St: Stream,
-    {
+    fn with_mode(outer: St, switch_to: F, mode: Mode) -> Self {
         Self {
             outer: outer.fuse(),
             inner: None,
@@ -97,7 +88,9 @@ impl<St, U, F> SwitchMap<St, U, F> {
             max_ready_count: NonZeroUsize::MIN,
         }
     }
+}
 
+impl<St, U, F> SwitchMap<St, U, F> {
     /// Yields to the executor after consuming `max_ready_count` consecutive
     /// ready items of the input stream.
     ///

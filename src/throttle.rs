@@ -68,11 +68,7 @@ pin_project! {
     }
 }
 
-impl<St, Th> Throttle<St, Th>
-where
-    St: Stream,
-    Th: Throttler,
-{
+impl<St: Stream, Th> Throttle<St, Th> {
     pub(crate) fn new(stream: St, throttler: Th) -> Self {
         Self {
             stream: stream.fuse(),
@@ -82,9 +78,7 @@ where
             throttler_idle: true,
         }
     }
-}
 
-impl<St: Stream, Th> Throttle<St, Th> {
     /// Yields to the executor after consuming `max_ready_count` consecutive
     /// ready items of the input stream.
     ///
