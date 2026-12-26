@@ -28,6 +28,9 @@ and are modeled after their [RxJS](https://rxjs.dev) counterparts:
 - `default_if_empty()`, `default_if_empty_with()`: yield a single item if the stream ended empty
   (`defaultIfEmpty`)
 
+The stream type `Latched` marks streams whose last item remains valid after they ended. The optional
+`alloc` feature adds `BoxLatched` and `Latched::boxed()` for boxed streams.
+
 The combinators are runtime-agnostic. Timers are abstracted by the `Sleep` trait. The optional
 `tokio` feature provides an implementation for the Tokio runtime and adds `debounce()`, a
 shorthand for `debounce_with_sleep()`.

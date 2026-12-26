@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The stream type `Latched` marks streams whose last item remains valid after they ended, e.g. at API boundaries.
+  It can only be obtained through constructors that state why the last item remains valid, and it provides combinators that preserve the marker.
+- The type alias `BoxLatched` for a boxed `Latched` stream.
+  It requires the new `alloc` feature, like `Latched::boxed()`.
+- The optional `alloc` feature enables the `alloc` feature of `futures-util`.
+
 ### Changed
 
 - `Debounce` drops its sleep as soon as the input stream ended.

@@ -1,0 +1,295 @@
+// SPDX-FileCopyrightText: The futures-stream-ext authors
+// SPDX-License-Identifier: MPL-2.0
+
+use std::{
+    future::Ready,
+    pin::Pin,
+    task::{Context, Poll},
+};
+
+#[cfg(feature = "alloc")]
+use futures_util::stream::BoxStream;
+use futures_util::{
+    FutureExt as _, Stream, StreamExt as _,
+    future::{Either, IntoStream},
+    stream::{self, Empty, FusedStream, Map, Pending},
+};
+use pin_project_lite::pin_project;
+
+use crate::{Dedup, DedupBySomeKey, EndWith, MakeItem, StreamExt as _};
+
+pin_project! {
+    /// Stream whose last item remains valid after the stream ended.
+    ///
+    /// Marks streams at API boundaries, e.g. those returned by data connectors.
+    /// Consumers keep the last item of the stream after it ended. A stream whose
+    /// last item becomes invalid when it ends, e.g. after the connection has been
+    /// lost or after a publisher has been dropped, must yield an invalidating item
+    /// before it ends.
+    ///
+    /// The marker can only be obtained through one of the constructors. Each of them
+    /// states why the last item remains valid:
+    ///
+    /// - [`end_with()`](Self::end_with) and [`end_with_if_nonempty()`](Self::end_with_if_nonempty)
+    ///   append an invalidating item, e.g. an error.
+    /// - [`ready()`](Self::ready) yields a single item that does not depend on any
+    ///   resource that could disappear.
+    /// - [`empty()`](Self::empty) and [`pending()`](Self::pending) yield no items.
+    /// - [`new()`](Self::new) asserts that the
+    ///   last item remains valid. Its call site needs a comment that states why.
+    ///
+    /// The marker is not preserved by combinators of [`futures_util::StreamExt`].
+    /// Combinators that end their result before the input ended or that drop items,
+    /// e.g. [`switch_map_scoped()`](crate::StreamExt::switch_map_scoped),
+    /// `take_until()`, or `filter()`, might end the result with an item that does
+    /// not remain valid.
+    #[derive(Debug)]
+    #[must_use = "streams do nothing unless polled"]
+    pub struct Latched<S> {
+        #[pin]
+        stream: S,
+    }
+}
+
+/// Boxed [`Latched`] stream.
+#[cfg(feature = "alloc")]
+#[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
+pub type BoxLatched<'a, T> = Latched<BoxStream<'a, T>>;
+
+impl<S> Latched<S> {
+    /// Marks a stream whose last item remains valid after the stream ended.
+    ///
+    /// Asserts that either the stream never ends or that its last item remains valid
+    /// indefinitely, e.g. because the stream already yields an invalidating item before
+    /// it ends. Prefer one of the other constructors, which do not depend on such an
+    /// assertion.
+    pub const fn new(stream: S) -> Self {
+        Self { stream }
+    }
+
+    /// Unwraps the inner stream.
+    ///
+    /// Only needed if the consumer requires a concrete stream type. The marker itself
+    /// implements [`Stream`].
+    #[must_use]
+    pub fn into_inner(self) -> S {
+        let Self { stream } = self;
+        stream
+    }
+}
+
+impl<S> Latched<S>
+where
+    S: Stream,
+{
+    /// Maps each item without dropping the marker.
+    ///
+    /// Mapping items one-to-one does not affect the end of the stream. `f` must
+    /// map an invalidating item to an invalidating item, e.g. an error to an error.
+    pub fn map<T, F>(self, f: F) -> Latched<Map<S, F>>
+    where
+        F: FnMut(S::Item) -> T,
+    {
+        let Self { stream } = self;
+        Latched {
+            stream: stream.map(f),
+        }
+    }
+
+    /// Boxes the inner stream without dropping the marker.
+    #[cfg(feature = "alloc")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
+    pub fn boxed<'a>(self) -> BoxLatched<'a, S::Item>
+    where
+        S: Send + 'a,
+    {
+        let Self { stream } = self;
+        Latched {
+            stream: stream.boxed(),
+        }
+    }
+
+    /// Switches to a new latched inner stream for each item without dropping the marker.
+    ///
+    /// The result ends only after both this stream and the last inner stream ended. Its last
+    /// item is then the last item of an inner stream that has been derived from the last item
+    /// of this stream, and both remain valid.
+    ///
+    /// This only holds if each inner stream yields at least one item. Otherwise, the last item
+    /// of the result would still be the last item of the previous inner stream, which has been
+    /// discarded and might not remain valid. Therefore, `switch_to` returns each inner stream
+    /// together with the item that is yielded instead, if the inner stream ends without
+    /// yielding any items. The item must invalidate the last item of the previous inner
+    /// stream, e.g. an error.
+    ///
+    /// See also: [`switch_map()`](crate::StreamExt::switch_map),
+    /// [`default_if_empty_with()`](crate::StreamExt::default_if_empty_with)
+    pub fn switch_map<U, E, F>(self, mut switch_to: F) -> Latched<impl Stream<Item = U::Item>>
+    where
+        U: Stream,
+        E: MakeItem<U::Item>,
+        F: FnMut(S::Item) -> (Latched<U>, E),
+    {
+        let Self { stream } = self;
+        Latched {
+            stream: stream.switch_map(move |item| {
+                let (Latched { stream: inner }, make_item_if_empty) = switch_to(item);
+                inner.default_if_empty_with(make_item_if_empty)
+            }),
+        }
+    }
+
+    /// Skips subsequent items that are equal without dropping the marker.
+    ///
+    /// The last item that is yielded equals the last item of this stream.
+    ///
+    /// See also: [`dedup()`](crate::StreamExt::dedup)
+    pub fn dedup(self) -> Latched<Dedup<S>>
+    where
+        S::Item: Clone + PartialEq,
+    {
+        let Self { stream } = self;
+        Latched {
+            stream: stream.dedup(),
+        }
+    }
+
+    /// Skips subsequent items with equal keys without dropping the marker.
+    ///
+    /// `key_fn` must only return equal keys for items that are interchangeable, e.g.
+    /// equal errors. Then the last item that is yielded can replace the last item of
+    /// this stream.
+    ///
+    /// See also: [`dedup_by_some_key()`](crate::StreamExt::dedup_by_some_key)
+    pub fn dedup_by_some_key<K, F>(self, key_fn: F) -> Latched<DedupBySomeKey<S, K, F>>
+    where
+        K: Clone + PartialEq,
+        F: FnMut(&S::Item) -> Option<&K>,
+    {
+        let Self { stream } = self;
+        Latched {
+            stream: stream.dedup_by_some_key(key_fn),
+        }
+    }
+
+    /// Wraps the inner stream into the left variant of [`Either`] without dropping the marker.
+    ///
+    /// Combine with [`right_stream()`](Self::right_stream) of another latched stream to
+    /// return either of two latched stream types.
+    pub fn left_stream<B>(self) -> Latched<Either<S, B>> {
+        let Self { stream } = self;
+        Latched {
+            stream: Either::Left(stream),
+        }
+    }
+
+    /// Wraps the inner stream into the right variant of [`Either`] without dropping the marker.
+    ///
+    /// See also: [`left_stream()`](Self::left_stream)
+    pub fn right_stream<A>(self) -> Latched<Either<A, S>> {
+        let Self { stream } = self;
+        Latched {
+            stream: Either::Right(stream),
+        }
+    }
+}
+
+impl<S> Latched<Either<S, S>> {
+    /// Unwraps either variant of the same stream type without dropping the marker.
+    ///
+    /// See also: [`Either::into_inner()`]
+    pub fn either_into_inner(self) -> Latched<S> {
+        let Self { stream } = self;
+        Latched {
+            stream: stream.into_inner(),
+        }
+    }
+}
+
+impl<S, F> Latched<EndWith<S, F>>
+where
+    S: Stream,
+    F: MakeItem<S::Item>,
+{
+    /// Marks a stream whose last item becomes invalid when the stream ends.
+    ///
+    /// Yields the item created by `make_item` after `stream` ended, which
+    /// invalidates the last item of `stream`.
+    ///
+    /// See also: [`end_with()`](crate::StreamExt::end_with)
+    pub fn end_with(stream: S, make_item: F) -> Self {
+        Self {
+            stream: stream.end_with(make_item),
+        }
+    }
+
+    /// Like [`end_with()`](Self::end_with), but an empty stream stays empty.
+    ///
+    /// Without a last item, there is nothing that could become invalid.
+    ///
+    /// See also: [`end_with_if_nonempty()`](crate::StreamExt::end_with_if_nonempty)
+    pub fn end_with_if_nonempty(stream: S, make_item: F) -> Self {
+        Self {
+            stream: stream.end_with_if_nonempty(make_item),
+        }
+    }
+}
+
+impl<T> Latched<IntoStream<Ready<T>>> {
+    /// Yields a single item that remains valid after the stream ended.
+    ///
+    /// Intended for items that do not depend on any resource that could disappear,
+    /// e.g. a constant state, a snapshot, or an error that will not resolve itself.
+    pub fn ready(item: T) -> Self {
+        Self {
+            stream: std::future::ready(item).into_stream(),
+        }
+    }
+}
+
+impl<T> Latched<Empty<T>> {
+    /// Ends without yielding any items.
+    ///
+    /// Without a last item, there is nothing that could become invalid.
+    pub fn empty() -> Self {
+        Self {
+            stream: stream::empty(),
+        }
+    }
+}
+
+impl<T> Latched<Pending<T>> {
+    /// Never yields any items and never ends.
+    pub fn pending() -> Self {
+        Self {
+            stream: stream::pending(),
+        }
+    }
+}
+
+impl<S> Stream for Latched<S>
+where
+    S: Stream,
+{
+    type Item = S::Item;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.project().stream.poll_next(cx)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.stream.size_hint()
+    }
+}
+
+impl<S> FusedStream for Latched<S>
+where
+    S: FusedStream,
+{
+    fn is_terminated(&self) -> bool {
+        self.stream.is_terminated()
+    }
+}
+
+#[cfg(test)]
+mod tests;
