@@ -251,62 +251,42 @@ fn finish_test_configs() -> impl Iterator<Item = (Duration, IntervalEdge)> {
 }
 
 /// Throttles the input stream and collects all items.
-async fn collect_throttled_with_sleep<S: Sleep, St: Stream>(
-    stream: St,
+///
+/// Runs both with [`tokio::time::Sleep`] and [`DefaultResetSleep`], which
+/// must produce the same results.
+async fn collect_throttled(
+    stream: impl Stream<Item = ()> + Clone,
     period: Duration,
     edge: IntervalEdge,
-) -> Vec<St::Item> {
-    stream
-        .throttle(IntervalThrottler::<S>::new(period, edge))
-        .collect()
-        .await
+) -> Vec<()> {
+    let collected = stream
+        .clone()
+        .throttle(TokioIntervalThrottler::new(period, edge))
+        .collect::<Vec<_>>()
+        .await;
+    assert_eq!(
+        collected,
+        stream
+            .throttle(IntervalThrottler::<DefaultResetSleep>::new(period, edge))
+            .collect::<Vec<_>>()
+            .await
+    );
+    collected
 }
 
 #[tokio::test]
 async fn should_finish_on_empty_input_stream() {
     for (period, edge) in finish_test_configs() {
-        assert_eq!(
-            Vec::<()>::new(),
-            collect_throttled_with_sleep::<tokio::time::Sleep, _>(
-                stream::empty::<()>(),
-                period,
-                edge
-            )
-            .await
-        );
-        assert_eq!(
-            Vec::<()>::new(),
-            collect_throttled_with_sleep::<DefaultResetSleep, _>(
-                stream::empty::<()>(),
-                period,
-                edge
-            )
-            .await
-        );
+        let actual = collect_throttled(stream::empty(), period, edge).await;
+        assert_eq!(Vec::<()>::new(), actual);
     }
 }
 
 #[tokio::test]
 async fn should_finish_after_non_empty_input_stream_has_completed() {
     for (period, edge) in finish_test_configs() {
-        assert_eq!(
-            vec![()],
-            collect_throttled_with_sleep::<tokio::time::Sleep, _>(
-                stream::once(async {}),
-                period,
-                edge
-            )
-            .await
-        );
-        assert_eq!(
-            vec![()],
-            collect_throttled_with_sleep::<DefaultResetSleep, _>(
-                stream::once(async {}),
-                period,
-                edge
-            )
-            .await
-        );
+        let actual = collect_throttled(stream::iter([()]), period, edge).await;
+        assert_eq!(vec![()], actual);
     }
 }
 
