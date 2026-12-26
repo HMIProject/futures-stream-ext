@@ -73,8 +73,7 @@ impl<S> Latched<S> {
     /// implements [`Stream`].
     #[must_use]
     pub fn into_inner(self) -> S {
-        let Self { stream } = self;
-        stream
+        self.stream
     }
 }
 
@@ -90,9 +89,8 @@ where
     where
         F: FnMut(S::Item) -> T,
     {
-        let Self { stream } = self;
         Latched {
-            stream: stream.map(f),
+            stream: self.stream.map(f),
         }
     }
 
@@ -103,9 +101,8 @@ where
     where
         S: Send + 'a,
     {
-        let Self { stream } = self;
         Latched {
-            stream: stream.boxed(),
+            stream: self.stream.boxed(),
         }
     }
 
@@ -130,11 +127,10 @@ where
         E: MakeItem<U::Item>,
         F: FnMut(S::Item) -> (Latched<U>, E),
     {
-        let Self { stream } = self;
         Latched {
-            stream: stream.switch_map(move |item| {
-                let (Latched { stream: inner }, make_item_if_empty) = switch_to(item);
-                inner.default_if_empty_with(make_item_if_empty)
+            stream: self.stream.switch_map(move |item| {
+                let (inner, make_item_if_empty) = switch_to(item);
+                inner.stream.default_if_empty_with(make_item_if_empty)
             }),
         }
     }
@@ -148,9 +144,8 @@ where
     where
         S::Item: Clone + PartialEq,
     {
-        let Self { stream } = self;
         Latched {
-            stream: stream.dedup(),
+            stream: self.stream.dedup(),
         }
     }
 
@@ -166,9 +161,8 @@ where
         K: Clone + PartialEq,
         F: FnMut(&S::Item) -> Option<&K>,
     {
-        let Self { stream } = self;
         Latched {
-            stream: stream.dedup_by_some_key(key_fn),
+            stream: self.stream.dedup_by_some_key(key_fn),
         }
     }
 
@@ -177,9 +171,8 @@ where
     /// Combine with [`right_stream()`](Self::right_stream) of another latched stream to
     /// return either of two latched stream types.
     pub fn left_stream<B>(self) -> Latched<Either<S, B>> {
-        let Self { stream } = self;
         Latched {
-            stream: Either::Left(stream),
+            stream: Either::Left(self.stream),
         }
     }
 
@@ -187,9 +180,8 @@ where
     ///
     /// See also: [`left_stream()`](Self::left_stream)
     pub fn right_stream<A>(self) -> Latched<Either<A, S>> {
-        let Self { stream } = self;
         Latched {
-            stream: Either::Right(stream),
+            stream: Either::Right(self.stream),
         }
     }
 }
@@ -199,9 +191,8 @@ impl<S> Latched<Either<S, S>> {
     ///
     /// See also: [`Either::into_inner()`]
     pub fn either_into_inner(self) -> Latched<S> {
-        let Self { stream } = self;
         Latched {
-            stream: stream.into_inner(),
+            stream: self.stream.into_inner(),
         }
     }
 }
