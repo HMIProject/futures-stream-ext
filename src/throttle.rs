@@ -236,18 +236,15 @@ impl<S: Sleep> Throttler for IntervalThrottler<S> {
     fn poll_tick(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
         let IntervalThrottlerProjection { sleep, state, .. } = self.project();
         match state {
-            IntervalThrottlerState::Idle => return Poll::Pending,
+            IntervalThrottlerState::Idle => Poll::Pending,
             // The first tick or no throttling.
-            IntervalThrottlerState::TickReady => (),
-            IntervalThrottlerState::Sleeping => {
-                let sleep = sleep
-                    .as_pin_mut()
-                    .expect("sleep must exist while waiting for it");
-                ready!(sleep.poll(cx));
-            }
+            IntervalThrottlerState::TickReady => Poll::Ready(()),
+            // The next interval is started by `on_tick()`.
+            IntervalThrottlerState::Sleeping => sleep
+                .as_pin_mut()
+                .expect("sleep must exist while waiting for it")
+                .poll(cx),
         }
-        // The next interval is started by `on_tick()`.
-        Poll::Ready(())
     }
 
     fn on_first_item(self: Pin<&mut Self>) {
