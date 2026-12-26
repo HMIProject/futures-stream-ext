@@ -200,3 +200,6 @@ where
         self.outer.is_none() && self.inner.is_none()
     }
 }
+
+#[cfg(test)]
+mod tests;

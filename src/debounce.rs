@@ -125,3 +125,6 @@ where
         pending_and_wake_if(cx, stream_maybe_ready)
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -78,3 +78,6 @@ impl<T: Default> MakeItem<T> for DefaultItem<T> {
         T::default()
     }
 }
+
+#[cfg(test)]
+mod tests;

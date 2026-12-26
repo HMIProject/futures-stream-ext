@@ -530,4 +530,4 @@ pub trait StreamExt: Stream {
 impl<St: Stream> StreamExt for St {}
 
 #[cfg(test)]
-mod tests;
+mod test_util;

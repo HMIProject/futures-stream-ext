@@ -65,3 +65,6 @@ pub(crate) fn reset_or_sleep<S: Sleep>(mut sleep: Pin<&mut Option<S>>, duration:
         sleep.set(Some(S::sleep(duration)));
     }
 }
+
+#[cfg(test)]
+mod tests;

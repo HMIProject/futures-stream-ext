@@ -143,3 +143,6 @@ where
         self.stream.is_terminated() && self.make_item.is_none()
     }
 }
+
+#[cfg(test)]
+mod tests;

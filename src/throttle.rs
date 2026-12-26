@@ -291,3 +291,6 @@ impl<S: Sleep> Throttler for IntervalThrottler<S> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
