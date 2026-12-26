@@ -73,7 +73,8 @@ impl<St> Latched<St> {
     /// implements [`Stream`].
     #[must_use]
     pub fn into_inner(self) -> St {
-        self.stream
+        let Self { stream } = self;
+        stream
     }
 }
 
@@ -89,8 +90,9 @@ where
     where
         F: FnMut(St::Item) -> T,
     {
+        let Self { stream } = self;
         Latched {
-            stream: self.stream.map(f),
+            stream: stream.map(f),
         }
     }
 
@@ -101,8 +103,9 @@ where
     where
         St: Send + 'a,
     {
+        let Self { stream } = self;
         Latched {
-            stream: self.stream.boxed(),
+            stream: stream.boxed(),
         }
     }
 
@@ -131,10 +134,11 @@ where
         E: MakeItem<U::Item>,
         F: FnMut(St::Item) -> (Latched<U>, E),
     {
+        let Self { stream } = self;
         Latched {
-            stream: self.stream.switch_map(move |item| {
-                let (inner, make_item_if_empty) = switch_to(item);
-                inner.stream.default_if_empty_with(make_item_if_empty)
+            stream: stream.switch_map(move |item| {
+                let (Latched { stream: inner }, make_item_if_empty) = switch_to(item);
+                inner.default_if_empty_with(make_item_if_empty)
             }),
         }
     }
@@ -148,8 +152,9 @@ where
     where
         St::Item: Clone + PartialEq,
     {
+        let Self { stream } = self;
         Latched {
-            stream: self.stream.dedup(),
+            stream: stream.dedup(),
         }
     }
 
@@ -165,8 +170,9 @@ where
         K: Clone + PartialEq,
         F: FnMut(&St::Item) -> Option<&K>,
     {
+        let Self { stream } = self;
         Latched {
-            stream: self.stream.dedup_by_some_key(key_fn),
+            stream: stream.dedup_by_some_key(key_fn),
         }
     }
 
@@ -178,8 +184,9 @@ where
     where
         B: Stream<Item = St::Item>,
     {
+        let Self { stream } = self;
         Latched {
-            stream: self.stream.left_stream(),
+            stream: stream.left_stream(),
         }
     }
 
@@ -190,8 +197,9 @@ where
     where
         A: Stream<Item = St::Item>,
     {
+        let Self { stream } = self;
         Latched {
-            stream: self.stream.right_stream(),
+            stream: stream.right_stream(),
         }
     }
 }
@@ -201,8 +209,9 @@ impl<St> Latched<Either<St, St>> {
     ///
     /// See also: [`Either::into_inner()`]
     pub fn either_into_inner(self) -> Latched<St> {
+        let Self { stream } = self;
         Latched {
-            stream: self.stream.into_inner(),
+            stream: stream.into_inner(),
         }
     }
 }
