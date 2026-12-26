@@ -7,8 +7,6 @@ use std::{
     task::{Context, Poll},
 };
 
-#[cfg(feature = "alloc")]
-use futures_util::stream::BoxStream;
 use futures_util::{
     Stream, StreamExt as _,
     future::Either,
@@ -52,9 +50,7 @@ pin_project! {
 }
 
 /// Boxed [`Latched`] stream.
-#[cfg(feature = "alloc")]
-#[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
-pub type BoxLatched<'a, T> = Latched<BoxStream<'a, T>>;
+pub type BoxLatched<'a, T> = Latched<Pin<Box<dyn Stream<Item = T> + Send + 'a>>>;
 
 impl<St> Latched<St> {
     /// Marks a stream whose last item remains valid after the stream ended.
@@ -97,15 +93,13 @@ where
     }
 
     /// Boxes the inner stream without dropping the marker.
-    #[cfg(feature = "alloc")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
     pub fn boxed<'a>(self) -> BoxLatched<'a, St::Item>
     where
         St: Send + 'a,
     {
         let Self { stream } = self;
         Latched {
-            stream: stream.boxed(),
+            stream: Box::pin(stream),
         }
     }
 

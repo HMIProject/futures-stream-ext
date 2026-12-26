@@ -22,10 +22,7 @@ mod end_with;
 pub use self::end_with::EndWith;
 
 mod latched;
-#[cfg(feature = "alloc")]
-#[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
-pub use self::latched::BoxLatched;
-pub use self::latched::Latched;
+pub use self::latched::{BoxLatched, Latched};
 
 mod make_item;
 pub use self::make_item::{DefaultItem, MakeItem};

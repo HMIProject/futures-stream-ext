@@ -71,7 +71,6 @@ fn either_into_inner_keeps_items_of_both_variants() {
     assert_eq!([1, 2], *items);
 }
 
-#[cfg(feature = "alloc")]
 #[test]
 fn boxed_keeps_items() {
     let items = collect(Latched::ready(1).boxed());
