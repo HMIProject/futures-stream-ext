@@ -80,7 +80,7 @@ pub(super) fn scheduled_stream(
     schedule: impl IntoIterator<Item = (u64, usize)>,
     finished_at_millis: u64,
 ) -> impl Stream<Item = usize> {
-    let sleep_until_millis = move |millis| sleep_until(started_at + Duration::from_millis(millis));
+    let sleep_until_millis = move |millis| sleep_until(started_at + ms(millis));
     stream::iter(schedule)
         .then(move |(arrival_millis, item)| async move {
             sleep_until_millis(arrival_millis).await;
