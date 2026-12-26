@@ -412,13 +412,13 @@ fn switch_map_should_implement_debug_for_closures() {
 #[test]
 fn switch_map_scoped_should_drop_inner_stream_when_outer_ends() {
     let queue = Rc::new(RefCell::new(VecDeque::from([1])));
-    let dropped = Rc::new(Cell::new(false));
+    let captured = Rc::new(());
     let mut stream = queued_stream(&queue)
         .take_while(|n| futures_util::future::ready(*n != 0))
         .switch_map_scoped({
-            let dropped = Rc::clone(&dropped);
+            let captured = Rc::clone(&captured);
             move |n| {
-                let guard = DropFlag(Rc::clone(&dropped));
+                let guard = Rc::clone(&captured);
                 stream::iter([n * 10, n * 10 + 1])
                     .chain(stream::pending())
                     .map(move |item| {
@@ -429,12 +429,13 @@ fn switch_map_scoped_should_drop_inner_stream_when_outer_ends() {
         })
         .yield_after(NonZeroUsize::MAX);
     assert_eq!(poll_next(&mut stream), Poll::Ready(Some(10)));
-    assert!(!dropped.get());
+    // Shared with both `switch_to` and the inner stream.
+    assert_eq!(Rc::strong_count(&captured), 3);
 
     // The outer stream ends while the inner stream still has a ready item.
     queue.borrow_mut().push_back(0);
     assert_eq!(poll_next(&mut stream), Poll::Ready(None));
-    assert!(dropped.get());
+    assert_eq!(Rc::strong_count(&captured), 1);
     assert!(stream.is_terminated());
     assert_eq!(stream.size_hint(), (0, Some(0)));
     assert_eq!(poll_next(&mut stream), Poll::Ready(None));
@@ -509,15 +510,6 @@ fn switch_map_scoped_should_drop_switch_to_after_outer_ended() {
     assert_eq!(Rc::strong_count(&captured), 2);
     assert_eq!(poll_next(&mut stream), Poll::Ready(None));
     assert_eq!(Rc::strong_count(&captured), 1);
-}
-
-/// Sets the flag when dropped.
-struct DropFlag(Rc<Cell<bool>>);
-
-impl Drop for DropFlag {
-    fn drop(&mut self) {
-        self.0.set(true);
-    }
 }
 
 #[test]
