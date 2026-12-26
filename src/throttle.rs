@@ -126,9 +126,8 @@ where
         if this.throttler.as_mut().poll_tick(cx).is_ready() {
             let yielded_item = this.pending_item.take();
             this.throttler.as_mut().on_tick(yielded_item.is_some());
-            if yielded_item.is_none() {
-                *this.throttler_idle = true;
-            } else {
+            *this.throttler_idle = yielded_item.is_none();
+            if yielded_item.is_some() {
                 return Poll::Ready(yielded_item);
             }
         }
