@@ -3,31 +3,13 @@
 
 use std::{num::NonZeroUsize, time::Duration};
 
-use futures_util::StreamExt as _;
 use tokio::time::Instant;
 
-use super::test_util::{
-    DefaultResetSleep, alternating_delay_stream, collect_with_millis, ms, scheduled_stream,
-};
+use super::test_util::{DefaultResetSleep, collect_with_millis, ms, scheduled_stream};
 use crate::{Sleep, StreamExt as _};
-
-/// Debounces a periodic input stream with the given sleep.
-async fn debounce_periodic_with_sleep<S: Sleep>(
-    debounce_delay: Duration,
-    item_period: Duration,
-    num_items: usize,
-) -> Vec<(u128, usize)> {
-    let started_at = Instant::now();
-    let debounced = alternating_delay_stream(started_at, item_period, item_period)
-        .debounce_with_sleep::<S>(debounce_delay)
-        .take(num_items);
-    collect_with_millis(started_at, debounced).await
-}
 
 #[tokio::test(start_paused = true)]
 async fn should_debounce_a_periodic_input_stream() {
-    let debounce_delay = ms(10);
-    let item_period = ms(17);
     let expected = [
         (10, 0),
         (27, 1),
@@ -40,24 +22,10 @@ async fn should_debounce_a_periodic_input_stream() {
         (146, 8),
         (163, 9),
     ];
-    assert_eq!(
-        expected.as_slice(),
-        debounce_periodic_with_sleep::<tokio::time::Sleep>(
-            debounce_delay,
-            item_period,
-            expected.len()
-        )
-        .await
-    );
-    assert_eq!(
-        expected.as_slice(),
-        debounce_periodic_with_sleep::<DefaultResetSleep>(
-            debounce_delay,
-            item_period,
-            expected.len()
-        )
-        .await
-    );
+    // Yields an item every 17 ms, i.e. slower than the delay.
+    let schedule = (0..).step_by(17).zip(0..expected.len());
+    let actual = debounce_schedule(ms(10), schedule, 200).await;
+    assert_eq!(expected, actual.as_slice());
 }
 
 /// Debounces a finite stream with items that arrive at the given
