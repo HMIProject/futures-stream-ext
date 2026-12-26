@@ -10,9 +10,9 @@ use std::{
 #[cfg(feature = "alloc")]
 use futures_util::stream::BoxStream;
 use futures_util::{
-    FutureExt as _, Stream, StreamExt as _,
-    future::{Either, IntoStream},
-    stream::{self, Empty, FusedStream, Map, Pending},
+    Stream, StreamExt as _,
+    future::Either,
+    stream::{self, Empty, FusedStream, Map, Once, Pending},
 };
 use pin_project_lite::pin_project;
 
@@ -226,14 +226,14 @@ where
     }
 }
 
-impl<T> Latched<IntoStream<Ready<T>>> {
+impl<T> Latched<Once<Ready<T>>> {
     /// Yields a single item that remains valid after the stream ended.
     ///
     /// Intended for items that do not depend on any resource that could disappear,
     /// e.g. a constant state, a snapshot, or an error that will not resolve itself.
     pub fn ready(item: T) -> Self {
         Self {
-            stream: std::future::ready(item).into_stream(),
+            stream: stream::once(std::future::ready(item)),
         }
     }
 }
