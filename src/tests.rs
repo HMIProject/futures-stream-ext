@@ -357,9 +357,7 @@ fn switch_map_should_drop_switch_to_after_outer_ended() {
 
 #[test]
 fn switch_map_should_be_terminated_after_outer_and_inner_ended() {
-    let queue = Rc::new(RefCell::new(VecDeque::from([1])));
-    let mut stream = queued_stream(&queue)
-        .take(1)
+    let mut stream = stream::iter([1])
         .switch_map(|n| stream::iter([n * 10]))
         .yield_after(NonZeroUsize::MAX);
     assert!(!stream.is_terminated());
@@ -374,8 +372,8 @@ fn switch_map_should_be_terminated_after_outer_and_inner_ended() {
 
 #[test]
 fn switch_map_should_report_size_hint() {
-    let queue = Rc::new(RefCell::new(VecDeque::from([1])));
-    let mut stream = queued_stream(&queue)
+    let mut stream = stream::iter([1])
+        .chain(stream::pending())
         .switch_map(|n| stream::iter([n * 10]))
         .yield_after(NonZeroUsize::MAX);
     // The outer stream continues.
@@ -543,9 +541,8 @@ fn end_with_accepts_default_item() {
 
 #[test]
 fn end_with_creates_final_item_only_after_stream_ended() {
-    let queue = Rc::new(RefCell::new(VecDeque::from([1])));
     let created = Rc::new(Cell::new(false));
-    let mut stream = queued_stream(&queue).end_with({
+    let mut stream = stream::iter([1]).chain(stream::pending()).end_with({
         let created = Rc::clone(&created);
         move || {
             created.set(true);
@@ -612,15 +609,16 @@ fn end_with_if_nonempty_size_hint_of_unknown_stream() {
 
 #[test]
 fn end_with_if_nonempty_creates_final_item_only_after_stream_ended() {
-    let queue = Rc::new(RefCell::new(VecDeque::from([1])));
     let created = Rc::new(Cell::new(false));
-    let mut stream = queued_stream(&queue).end_with_if_nonempty({
-        let created = Rc::clone(&created);
-        move || {
-            created.set(true);
-            0
-        }
-    });
+    let mut stream = stream::iter([1])
+        .chain(stream::pending())
+        .end_with_if_nonempty({
+            let created = Rc::clone(&created);
+            move || {
+                created.set(true);
+                0
+            }
+        });
     assert_eq!(poll_next(&mut stream), Poll::Ready(Some(1)));
     assert_eq!(poll_next(&mut stream), Poll::Pending);
     assert!(!created.get());
@@ -738,8 +736,9 @@ fn default_if_empty_with_stays_pending_while_stream_is_pending() {
 
 #[test]
 fn default_if_empty_with_stays_pending_after_items_while_stream_is_pending() {
-    let queue = Rc::new(RefCell::new(VecDeque::from([1])));
-    let mut stream = queued_stream(&queue).default_if_empty_with(|| 0);
+    let mut stream = stream::iter([1])
+        .chain(stream::pending())
+        .default_if_empty_with(|| 0);
     assert_eq!(poll_next(&mut stream), Poll::Ready(Some(1)));
     assert_eq!(poll_next(&mut stream), Poll::Pending);
 }
