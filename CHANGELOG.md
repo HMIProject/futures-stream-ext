@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Resetting a `tokio::time::Sleep` with a huge duration, e.g. `Duration::MAX`, no longer panics.
-  `debounce()` panicked on the second item and `TokioIntervalThrottler` on the second interval.
+  `debounce()` with such a delay panicked on the second item.
 
 ## [0.7.1] - 2026-11-27
 

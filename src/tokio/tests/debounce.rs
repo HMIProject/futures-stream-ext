@@ -172,3 +172,10 @@ async fn should_emit_items_immediately_with_zero_delay() {
             .await
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn should_not_panic_on_overflow_with_a_huge_delay() {
+    // The second item restarts the delay.
+    let actual = debounce_schedule(Duration::MAX, [(0, 0), (5, 1)], 100).await;
+    assert_eq!(vec![(100, 1)], actual);
+}
