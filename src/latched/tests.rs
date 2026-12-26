@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: The futures-stream-ext authors
 // SPDX-License-Identifier: MPL-2.0
 
-use std::task::Poll;
+use std::{num::NonZeroUsize, task::Poll};
 
 use futures_util::{
     FutureExt as _, Stream as _, StreamExt as _,
@@ -53,6 +53,15 @@ fn switch_map_invalidates_last_item_of_previous_inner_stream_if_inner_stream_is_
         .now_or_never()
         .unwrap();
     assert_eq!([10, 0], *items);
+}
+
+#[test]
+fn switch_map_exposes_inner_stream_type() {
+    let mut stream =
+        Latched::<stream::Empty<u32>>::empty().switch_map(|n| (Latched::ready(n), || 0));
+    assert_eq!(poll_next(&mut stream), Poll::Ready(None));
+    assert!(stream.is_terminated());
+    let _unused = stream.into_inner().yield_after(NonZeroUsize::MIN);
 }
 
 #[test]

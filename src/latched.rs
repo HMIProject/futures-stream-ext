@@ -16,7 +16,7 @@ use futures_util::{
 };
 use pin_project_lite::pin_project;
 
-use crate::{Dedup, DedupBySomeKey, EndWith, MakeItem, StreamExt as _};
+use crate::{Dedup, DedupBySomeKey, EndWith, MakeItem, StreamExt as _, SwitchMap};
 
 pin_project! {
     /// Stream whose last item remains valid after the stream ended.
@@ -121,7 +121,11 @@ where
     ///
     /// See also: [`switch_map()`](crate::StreamExt::switch_map),
     /// [`default_if_empty_with()`](crate::StreamExt::default_if_empty_with)
-    pub fn switch_map<U, E, F>(self, mut switch_to: F) -> Latched<impl Stream<Item = U::Item>>
+    #[expect(clippy::type_complexity, reason = "only the closure type is opaque")]
+    pub fn switch_map<U, E, F>(
+        self,
+        mut switch_to: F,
+    ) -> Latched<SwitchMap<S, EndWith<U, E>, impl FnMut(S::Item) -> EndWith<U, E>>>
     where
         U: Stream,
         E: MakeItem<U::Item>,
