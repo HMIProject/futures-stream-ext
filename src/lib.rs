@@ -121,15 +121,13 @@ fn poll_latest_ready<St: Stream>(
     max_ready_count: NonZeroUsize,
 ) -> (Option<St::Item>, bool) {
     let mut latest_item = None;
-    let mut ready_count = 0;
-    while let Poll::Ready(Some(next_item)) = stream.as_mut().poll_next(cx) {
+    for _ in 0..max_ready_count.get() {
+        let Poll::Ready(Some(next_item)) = stream.as_mut().poll_next(cx) else {
+            return (latest_item, false);
+        };
         latest_item = Some(next_item);
-        ready_count += 1;
-        if ready_count >= max_ready_count.get() {
-            return (latest_item, true);
-        }
     }
-    (latest_item, false)
+    (latest_item, true)
 }
 
 /// Returns `Pending` and wakes the task if the stream might still be ready.
