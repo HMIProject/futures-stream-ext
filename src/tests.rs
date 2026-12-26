@@ -18,7 +18,7 @@ use std::{
 };
 
 use futures_util::{
-    FutureExt as _, Stream, StreamExt as _,
+    Stream, StreamExt as _,
     stream::{self, FusedStream as _},
 };
 
@@ -775,11 +775,8 @@ fn queued_stream(queue: &Rc<RefCell<VecDeque<u32>>>) -> impl stream::Stream<Item
     })
 }
 
-/// Polls the stream once without a waker, distinguishing a pending stream
+/// Polls the stream once with a no-op waker, distinguishing a pending stream
 /// (`Poll::Pending`) from an ended stream (`Poll::Ready(None)`).
 fn poll_next<S: stream::Stream + Unpin>(stream: &mut S) -> Poll<Option<S::Item>> {
-    stream
-        .next()
-        .now_or_never()
-        .map_or(Poll::Pending, Poll::Ready)
+    stream.poll_next_unpin(&mut Context::from_waker(Waker::noop()))
 }
