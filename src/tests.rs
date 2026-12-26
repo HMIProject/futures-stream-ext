@@ -105,6 +105,15 @@ async fn debounce_with_sleep_should_emit_every_item_with_zero_delay_and_min_read
     assert_eq!(vec![1, 2, 3], actual);
 }
 
+#[test]
+fn debounce_with_sleep_should_drop_sleep_after_stream_ended() {
+    let mut stream = stream::iter([1]).debounce_with_sleep::<NoSleep>(Duration::ZERO);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some(1)));
+    assert!(format!("{stream:?}").contains("sleep: Some("));
+    assert_eq!(poll_next(&mut stream), Poll::Ready(None));
+    assert!(format!("{stream:?}").contains("sleep: None"));
+}
+
 #[tokio::test]
 async fn throttle_should_skip_ready_items_with_greater_ready_count() {
     let actual = stream::iter([1, 2, 3])
