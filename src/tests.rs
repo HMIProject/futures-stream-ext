@@ -356,6 +356,26 @@ fn switch_map_should_drop_switch_to_after_outer_ended() {
 }
 
 #[test]
+fn switch_map_should_drop_outer_stream_after_it_ended() {
+    let captured = Rc::new(());
+    let mut stream = stream::iter([1])
+        .map({
+            let captured = Rc::clone(&captured);
+            move |n| {
+                let _ = &captured;
+                n
+            }
+        })
+        .switch_map(|n| stream::iter([n * 10]).chain(stream::pending()));
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some(10)));
+    assert_eq!(Rc::strong_count(&captured), 2);
+    // The outer stream ended, but the inner stream is still active.
+    assert_eq!(poll_next(&mut stream), Poll::Pending);
+    assert_eq!(Rc::strong_count(&captured), 1);
+    assert!(!stream.is_terminated());
+}
+
+#[test]
 fn switch_map_should_be_terminated_after_outer_and_inner_ended() {
     let mut stream = stream::iter([1])
         .switch_map(|n| stream::iter([n * 10]))

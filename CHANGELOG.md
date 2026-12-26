@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A finished stream no longer keeps a timer registered that would wake up the task needlessly.
 - The `dedup` stream types represent the default of no limit by `NonZeroUsize::MAX`, like the other combinators.
   This only affects their `Debug` output.
+- `SwitchMap` drops the outer stream as soon as it ended, instead of keeping it until the last inner stream ended and the `SwitchMap` is dropped.
 
 ## [0.7.1] - 2026-11-27
 

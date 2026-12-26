@@ -34,8 +34,10 @@ pin_project! {
     /// [`StreamExt::switch_map_scoped()`].
     #[must_use = "streams do nothing unless polled"]
     pub struct SwitchMap<St, U, F> {
+        // `None` after the outer stream ended to release its resources early,
+        // while the last inner stream might still be active.
         #[pin]
-        outer: Fuse<St>,
+        outer: Option<Fuse<St>>,
 
         // `None` before the first outer item and after the current inner stream ended.
         // In `Mode::Scoped` also `None` after the outer stream ended, i.e. it never
@@ -81,7 +83,7 @@ impl<St: Stream, U, F> SwitchMap<St, U, F> {
 
     fn with_mode(outer: St, switch_to: F, mode: Mode) -> Self {
         Self {
-            outer: outer.fuse(),
+            outer: Some(outer.fuse()),
             inner: None,
             switch_to: Some(switch_to),
             mode,
@@ -122,15 +124,22 @@ where
         // Consume the ready outer items, but at most `max_ready_count`
         // to prevent an endless loop for an outer stream that is always ready.
         // Only the inner stream of the latest one is created and polled.
-        let (latest_item, outer_maybe_ready) =
-            poll_latest_ready(this.outer.as_mut(), cx, *this.max_ready_count);
-        if this.outer.is_terminated() && matches!(*this.mode, Mode::Scoped) {
+        let (latest_item, outer_maybe_ready, outer_ended) = match this.outer.as_mut().as_pin_mut() {
+            Some(mut outer) => {
+                let (latest_item, maybe_ready) =
+                    poll_latest_ready(outer.as_mut(), cx, *this.max_ready_count);
+                (latest_item, maybe_ready, outer.is_terminated())
+            }
+            None => (None, false, true),
+        };
+        if outer_ended && matches!(*this.mode, Mode::Scoped) {
             // The inner stream must not outlive the outer stream. Neither
             // create the inner stream of an outer item that arrived together
             // with the end of the outer stream, because it would be dropped
             // before being polled.
             this.inner.set(None);
             *this.switch_to = None;
+            this.outer.set(None);
             return Poll::Ready(None);
         }
         if let Some(item) = latest_item {
@@ -152,8 +161,9 @@ where
                 .expect("switch_to must exist until the outer stream ended");
             this.inner.set(Some(switch_to(item)));
         }
-        if this.outer.is_terminated() {
+        if outer_ended {
             *this.switch_to = None;
+            this.outer.set(None);
         }
 
         if let Some(inner_stream) = this.inner.as_mut().as_pin_mut() {
@@ -164,7 +174,7 @@ where
             }
         }
 
-        if this.outer.is_terminated() {
+        if outer_ended {
             return Poll::Ready(None);
         }
         // Woken up by the outer stream, or by ourselves if it might still be ready.
@@ -172,7 +182,7 @@ where
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        if !self.outer.is_terminated() {
+        if self.outer.is_some() {
             // The current inner stream could be replaced at any time.
             return (0, None);
         }
@@ -187,6 +197,6 @@ where
     F: FnMut(St::Item) -> U,
 {
     fn is_terminated(&self) -> bool {
-        self.outer.is_terminated() && self.inner.is_none()
+        self.outer.is_none() && self.inner.is_none()
     }
 }
