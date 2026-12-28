@@ -14,7 +14,7 @@ use futures_util::{
 };
 use pin_project_lite::pin_project;
 
-use crate::{Dedup, DedupBySomeKey, EndWith, MakeItem, StreamExt as _, SwitchMap};
+use crate::{CombineLatest, Dedup, DedupBySomeKey, EndWith, MakeItem, StreamExt as _, SwitchMap};
 
 pin_project! {
     /// Stream whose last item remains valid after the stream ended.
@@ -39,6 +39,7 @@ pin_project! {
     /// The marker is not preserved by combinators of [`futures_util::StreamExt`].
     /// Combinators that end their result before the input ended or that drop items,
     /// e.g. [`switch_map_scoped()`](crate::StreamExt::switch_map_scoped),
+    /// [`combine_latest_scoped()`](crate::StreamExt::combine_latest_scoped),
     /// `take_until()`, or `filter()`, might end the result with an item that does
     /// not remain valid.
     #[derive(Debug)]
@@ -134,6 +135,30 @@ where
                 let (Latched { stream: inner }, make_item_if_empty) = switch_to(item);
                 inner.default_if_empty_with(make_item_if_empty)
             }),
+        }
+    }
+
+    /// Combines the latest items of this stream and another latched stream without dropping
+    /// the marker.
+    ///
+    /// The result ends only after both input streams ended, or without yielding any items if
+    /// either of them ended empty. Its last item is then the pair of the last items of both
+    /// input streams, and both remain valid.
+    ///
+    /// An invalidating item of either input stream, e.g. an error, only invalidates its own
+    /// part of the pair.
+    ///
+    /// See also: [`combine_latest()`](crate::StreamExt::combine_latest)
+    pub fn combine_latest<U>(self, other: Latched<U>) -> Latched<CombineLatest<St, U>>
+    where
+        St::Item: Clone,
+        U: Stream,
+        U::Item: Clone,
+    {
+        let Self { stream: first } = self;
+        let Latched { stream: second } = other;
+        Latched {
+            stream: first.combine_latest(second),
         }
     }
 

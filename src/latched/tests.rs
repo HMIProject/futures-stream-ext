@@ -58,6 +58,21 @@ fn switch_map_exposes_inner_stream_type() {
 }
 
 #[test]
+fn combine_latest_keeps_marker_and_yields_last_items_of_both_streams() {
+    let first = Latched::end_with(stream::iter([1]), || 0);
+    let second = Latched::new(stream::iter([10, 20, 30]));
+    let combined: Latched<_> = first.combine_latest(second);
+    // The last item of the first stream remains in effect after it ended.
+    assert_eq!([(1, 10), (0, 20), (0, 30)], *collect(combined));
+}
+
+#[test]
+fn combine_latest_yields_no_items_if_a_stream_is_empty() {
+    let combined = Latched::ready(1).combine_latest(Latched::<stream::Empty<u32>>::empty());
+    assert_eq!(Vec::<(i32, u32)>::new(), collect(combined));
+}
+
+#[test]
 fn dedup_yields_last_item() {
     let items = collect(Latched::new(stream::iter([1, 1, 2, 2])).dedup());
     assert_eq!([1, 2], *items);
