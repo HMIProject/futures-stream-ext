@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The stream type `Latched` marks streams whose last item remains valid after they ended.
+  Its own combinators, e.g. `map()` and `switch_map()`, preserve the marker.
+  `BoxLatched` is its boxed variant, created by `Latched::boxed()`.
+
 ### Changed
 
 - `Debounce` drops its sleep as soon as the input stream ended.

@@ -21,6 +21,9 @@ pub use self::dedup::{Dedup, DedupBy, DedupByKey, DedupBySomeKey};
 mod end_with;
 pub use self::end_with::EndWith;
 
+mod latched;
+pub use self::latched::{BoxLatched, Latched};
+
 mod make_item;
 pub use self::make_item::{DefaultItem, MakeItem};
 
