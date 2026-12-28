@@ -7,10 +7,7 @@ use std::{
     task::{Context, Poll, ready},
 };
 
-use futures_util::{
-    Stream, StreamExt as _,
-    stream::{Fuse, FusedStream},
-};
+use futures_util::{Stream, stream::FusedStream};
 use pin_project_lite::pin_project;
 
 use crate::MakeItem;
@@ -43,8 +40,10 @@ pin_project! {
     /// and [`StreamExt::default_if_empty_with()`].
     #[must_use = "streams do nothing unless polled"]
     pub struct EndWith<St, F> {
+        // `None` after the stream ended to release its resources before the
+        // final item is created, and to never poll it again.
         #[pin]
-        stream: Fuse<St>,
+        stream: Option<St>,
 
         // `None` after the final item has been created or as soon as it is
         // known that the final item will not be yielded.
@@ -71,22 +70,22 @@ where
     }
 }
 
-impl<St: Stream, F> EndWith<St, F> {
-    pub(super) fn new(stream: St, make_item: F) -> Self {
+impl<St, F> EndWith<St, F> {
+    pub(super) const fn new(stream: St, make_item: F) -> Self {
         Self::with_mode(stream, make_item, Mode::Always)
     }
 
-    pub(super) fn new_if_nonempty(stream: St, make_item: F) -> Self {
+    pub(super) const fn new_if_nonempty(stream: St, make_item: F) -> Self {
         Self::with_mode(stream, make_item, Mode::IfNonempty)
     }
 
-    pub(super) fn new_if_empty(stream: St, make_item: F) -> Self {
+    pub(super) const fn new_if_empty(stream: St, make_item: F) -> Self {
         Self::with_mode(stream, make_item, Mode::IfEmpty)
     }
 
-    fn with_mode(stream: St, make_item: F, mode: Mode) -> Self {
+    const fn with_mode(stream: St, make_item: F, mode: Mode) -> Self {
         Self {
-            stream: stream.fuse(),
+            stream: Some(stream),
             make_item: Some(make_item),
             mode,
             nonempty: false,
@@ -102,8 +101,13 @@ where
     type Item = St::Item;
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        let this = self.project();
-        let Some(item) = ready!(this.stream.poll_next(cx)) else {
+        let mut this = self.project();
+        let next_item = match this.stream.as_mut().as_pin_mut() {
+            Some(stream) => ready!(stream.poll_next(cx)),
+            None => None,
+        };
+        let Some(item) = next_item else {
+            this.stream.set(None);
             // Taken unconditionally to drop the closure if not needed.
             let make_item = this.make_item.take();
             let emit_item = this.mode.emit_item(*this.nonempty);
@@ -118,7 +122,7 @@ where
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        let (lower, upper) = self.stream.size_hint();
+        let (lower, upper) = self.stream.as_ref().map_or((0, Some(0)), Stream::size_hint);
         if self.make_item.is_none() {
             return (lower, upper);
         }
@@ -140,7 +144,7 @@ where
     F: MakeItem<St::Item>,
 {
     fn is_terminated(&self) -> bool {
-        self.stream.is_terminated() && self.make_item.is_none()
+        self.stream.is_none() && self.make_item.is_none()
     }
 }
 

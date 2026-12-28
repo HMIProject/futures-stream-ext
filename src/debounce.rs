@@ -8,15 +8,12 @@ use std::{
     time::Duration,
 };
 
-use futures_util::{
-    Stream, StreamExt as _,
-    stream::{Fuse, FusedStream as _},
-};
+use futures_util::{Stream, StreamExt as _, stream::Fuse};
 use pin_project_lite::pin_project;
 
 use crate::{
     Sleep,
-    poll::{pending_and_wake_if, poll_latest_ready},
+    poll::{pending_and_wake_if, poll_input},
     sleep::reset_or_sleep,
 };
 
@@ -31,8 +28,9 @@ pin_project! {
     #[must_use = "streams do nothing unless polled"]
     #[project = DebounceProjection]
     pub struct Debounce<St: Stream, S> {
+        // `None` after the input stream ended to release its resources early.
         #[pin]
-        stream: Fuse<St>,
+        stream: Option<Fuse<St>>,
 
         delay: Duration,
 
@@ -51,7 +49,7 @@ pin_project! {
 impl<St: Stream, S> Debounce<St, S> {
     pub(crate) fn new(stream: St, delay: Duration) -> Self {
         Self {
-            stream: stream.fuse(),
+            stream: Some(stream.fuse()),
             delay,
             max_ready_count: NonZeroUsize::MIN,
             pending_item: None,
@@ -89,8 +87,7 @@ where
             mut sleep,
         } = self.project();
 
-        let (latest_item, stream_maybe_ready) =
-            poll_latest_ready(stream.as_mut(), cx, *max_ready_count);
+        let (latest_item, stream_maybe_ready) = poll_input(stream.as_mut(), cx, *max_ready_count);
 
         // Replace the pending item.
         let restart_delay = latest_item.is_some();
@@ -98,7 +95,7 @@ where
             *pending_item = latest_item;
         }
 
-        if stream.is_terminated() {
+        if stream.is_none() {
             // Stream has finished. No newer item can arrive that would replace
             // the pending item, so yield it immediately without waiting for the
             // delay to elapse. Ends the stream if no item is pending.

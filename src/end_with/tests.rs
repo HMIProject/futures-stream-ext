@@ -231,3 +231,17 @@ fn default_if_empty_with_stays_pending_after_items_while_stream_is_pending() {
     assert_eq!(poll_next(&mut stream), Poll::Ready(Some(1)));
     assert_eq!(poll_next(&mut stream), Poll::Pending);
 }
+
+#[test]
+fn end_with_should_drop_stream_before_creating_final_item() {
+    let queue = Rc::new(RefCell::new(VecDeque::from([Some(1), None])));
+    let mut stream = queued_stream(&queue).end_with({
+        let queue = Rc::downgrade(&queue);
+        move || u32::try_from(queue.strong_count()).unwrap()
+    });
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some(1)));
+    assert_eq!(Rc::strong_count(&queue), 2);
+    // The final item is the strong count, i.e. only `queue` itself remains.
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some(1)));
+    assert_eq!(poll_next(&mut stream), Poll::Ready(None));
+}

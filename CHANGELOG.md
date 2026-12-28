@@ -18,11 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `Debounce` drops its sleep as soon as the input stream ended.
+- `Debounce` drops the input stream and its sleep as soon as the input stream ended.
   A finished stream no longer keeps a timer registered that would wake up the task needlessly.
 - The `dedup` stream types represent the default of no limit by `NonZeroUsize::MAX`, like the other combinators.
   This only affects their `Debug` output.
 - `SwitchMap` drops the outer stream as soon as it ended, instead of keeping it until the last inner stream ended and the `SwitchMap` is dropped.
+- `EndWith` drops the input stream as soon as it ended, before the final item is created.
+- `Throttle` drops the input stream as soon as it ended, instead of keeping it while the last item is pending.
+  The throttler is dropped when the last item is yielded, or when the stream ends without a pending item.
 
 ### Fixed
 

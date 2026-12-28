@@ -8,15 +8,12 @@ use std::{
     time::Duration,
 };
 
-use futures_util::{
-    Stream, StreamExt as _,
-    stream::{Fuse, FusedStream as _},
-};
+use futures_util::{Stream, StreamExt as _, stream::Fuse};
 use pin_project_lite::pin_project;
 
 use crate::{
     Sleep,
-    poll::{pending_and_wake_if, poll_latest_ready},
+    poll::{pending_and_wake_if, poll_input},
     sleep::reset_or_sleep,
 };
 
@@ -67,10 +64,14 @@ pin_project! {
     #[derive(Debug)]
     #[must_use = "streams do nothing unless polled"]
     pub struct Throttle<St: Stream, Th> {
+        // `None` after the input stream ended to release its resources early,
+        // while the last item might still be pending.
         #[pin]
-        stream: Fuse<St>,
+        stream: Option<Fuse<St>>,
+        // `None` after the throttled stream ended or yielded its last item,
+        // e.g. to not wake up the task needlessly later.
         #[pin]
-        throttler: Th,
+        throttler: Option<Th>,
         max_ready_count: NonZeroUsize,
         pending_item: Option<St::Item>,
         // Set until `on_first_item` has been called and
@@ -82,8 +83,8 @@ pin_project! {
 impl<St: Stream, Th> Throttle<St, Th> {
     pub(crate) fn new(stream: St, throttler: Th) -> Self {
         Self {
-            stream: stream.fuse(),
-            throttler,
+            stream: Some(stream.fuse()),
+            throttler: Some(throttler),
             max_ready_count: NonZeroUsize::MIN,
             pending_item: None,
             throttler_idle: true,
@@ -112,31 +113,35 @@ where
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let mut this = self.project();
+        let Some(mut throttler) = this.throttler.as_mut().as_pin_mut() else {
+            // The last item has already been yielded.
+            return Poll::Ready(None);
+        };
 
         // We want to receive the most recent item that is ready.
         let (latest_item, stream_maybe_ready) =
-            poll_latest_ready(this.stream.as_mut(), cx, *this.max_ready_count);
+            poll_input(this.stream.as_mut(), cx, *this.max_ready_count);
         if let Some(latest_item) = latest_item {
             if *this.throttler_idle {
                 *this.throttler_idle = false;
-                this.throttler.as_mut().on_first_item();
+                throttler.as_mut().on_first_item();
             }
             *this.pending_item = Some(latest_item);
         }
 
-        if this.stream.is_terminated() {
-            if this.pending_item.is_none() {
-                // Stream has finished.
-                return Poll::Ready(None);
+        if this.stream.is_none() {
+            // Stream has finished.
+            if this.pending_item.is_some() {
+                // Yield the last pending item when the throttler is ready.
+                ready!(throttler.poll_tick(cx));
             }
-            // Yield the last pending item when the throttler is ready.
-            ready!(this.throttler.as_mut().poll_tick(cx));
+            this.throttler.set(None);
             return Poll::Ready(this.pending_item.take());
         }
 
-        if this.throttler.as_mut().poll_tick(cx).is_ready() {
+        if throttler.as_mut().poll_tick(cx).is_ready() {
             let yielded_item = this.pending_item.take();
-            this.throttler.as_mut().on_tick(yielded_item.is_some());
+            throttler.on_tick(yielded_item.is_some());
             *this.throttler_idle = yielded_item.is_none();
             if yielded_item.is_some() {
                 return Poll::Ready(yielded_item);
