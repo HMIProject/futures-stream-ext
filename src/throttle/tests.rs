@@ -2,14 +2,20 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use std::{
+    cell::{Cell, RefCell},
+    collections::VecDeque,
     num::NonZeroUsize,
     pin::Pin,
+    rc::Rc,
     task::{Context, Poll},
 };
 
 use futures_util::{StreamExt as _, stream};
 
-use crate::{StreamExt as _, Throttler};
+use crate::{
+    StreamExt as _, Throttler,
+    test_util::{poll_next, queued_stream},
+};
 
 /// A [`Throttler`] that is always ready.
 #[derive(Debug)]
@@ -42,4 +48,52 @@ async fn throttle_should_pass_through_all_items_if_always_ready() {
         .collect::<Vec<_>>()
         .await;
     assert_eq!(vec![1, 2, 3], actual);
+}
+
+/// A [`Throttler`] that is ready while the shared flag is set.
+#[derive(Debug)]
+struct ManualThrottler(Rc<Cell<bool>>);
+
+impl Throttler for ManualThrottler {
+    fn poll_tick(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<()> {
+        if self.0.get() {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    }
+
+    fn on_first_item(self: Pin<&mut Self>) {}
+
+    fn on_tick(self: Pin<&mut Self>, _item_yielded: bool) {}
+}
+
+#[test]
+fn throttle_should_drop_input_stream_while_last_item_is_pending() {
+    let queue = Rc::new(RefCell::new(VecDeque::from([Some(1), None])));
+    let tick_ready = Rc::new(Cell::new(false));
+    let mut stream = queued_stream(&queue)
+        .throttle(ManualThrottler(Rc::clone(&tick_ready)))
+        .yield_after(NonZeroUsize::MAX);
+    assert_eq!(poll_next(&mut stream), Poll::Pending);
+    assert_eq!(Rc::strong_count(&queue), 1);
+    // The throttler is still needed for the last item.
+    assert_eq!(Rc::strong_count(&tick_ready), 2);
+
+    tick_ready.set(true);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some(1)));
+    assert_eq!(Rc::strong_count(&tick_ready), 1);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(None));
+}
+
+#[test]
+fn throttle_should_drop_throttler_after_stream_ended_without_pending_item() {
+    let tick_ready = Rc::new(Cell::new(true));
+    let mut stream = stream::iter([1]).throttle(ManualThrottler(Rc::clone(&tick_ready)));
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some(1)));
+    assert_eq!(Rc::strong_count(&tick_ready), 2);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(None));
+    assert_eq!(Rc::strong_count(&tick_ready), 1);
+    // Polling the ended stream again is safe.
+    assert_eq!(poll_next(&mut stream), Poll::Ready(None));
 }

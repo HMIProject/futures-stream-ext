@@ -56,14 +56,18 @@ impl Wake for WakeFlag {
     }
 }
 
-/// Stream that yields the items pushed into the queue and never ends.
-pub(crate) fn queued_stream(
-    queue: &Rc<RefCell<VecDeque<u32>>>,
-) -> impl stream::Stream<Item = u32> + Unpin {
+/// Stream that yields the items pushed into the queue.
+///
+/// Never ends for a queue of `u32`. For a queue of `Option<u32>`, `None` ends the stream.
+pub(crate) fn queued_stream<T: Into<Option<u32>>>(
+    queue: &Rc<RefCell<VecDeque<T>>>,
+) -> impl stream::Stream<Item = u32> + Unpin + use<T> {
     let queue = Rc::clone(queue);
-    stream::poll_fn(move |_cx| match queue.borrow_mut().pop_front() {
-        Some(item) => Poll::Ready(Some(item)),
-        None => Poll::Pending,
+    stream::poll_fn(move |_cx| {
+        queue
+            .borrow_mut()
+            .pop_front()
+            .map_or(Poll::Pending, |item| Poll::Ready(item.into()))
     })
 }
 

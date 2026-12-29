@@ -14,7 +14,7 @@ use futures_util::{
 };
 use pin_project_lite::pin_project;
 
-use crate::poll::{pending_and_wake_if, poll_latest_ready};
+use crate::poll::{pending_and_wake_if, poll_input};
 
 #[cfg(doc)]
 use super::StreamExt;
@@ -124,14 +124,10 @@ where
         // Consume the ready outer items, but at most `max_ready_count`
         // to prevent an endless loop for an outer stream that is always ready.
         // Only the inner stream of the latest one is created and polled.
-        let (latest_item, outer_maybe_ready, outer_ended) = match this.outer.as_mut().as_pin_mut() {
-            Some(mut outer) => {
-                let (latest_item, maybe_ready) =
-                    poll_latest_ready(outer.as_mut(), cx, *this.max_ready_count);
-                (latest_item, maybe_ready, outer.is_terminated())
-            }
-            None => (None, false, true),
-        };
+        // The outer stream is dropped as soon as it ended.
+        let (latest_item, outer_maybe_ready) =
+            poll_input(this.outer.as_mut(), cx, *this.max_ready_count);
+        let outer_ended = this.outer.is_none();
         if outer_ended && matches!(*this.mode, Mode::Scoped) {
             // The inner stream must not outlive the outer stream. Neither
             // create the inner stream of an outer item that arrived together
@@ -139,7 +135,6 @@ where
             // before being polled.
             this.inner.set(None);
             *this.switch_to = None;
-            this.outer.set(None);
             return Poll::Ready(None);
         }
         if let Some(item) = latest_item {
@@ -163,7 +158,6 @@ where
         }
         if outer_ended {
             *this.switch_to = None;
-            this.outer.set(None);
         }
 
         if let Some(inner_stream) = this.inner.as_mut().as_pin_mut() {

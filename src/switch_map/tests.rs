@@ -11,7 +11,7 @@ use std::{
 };
 
 use futures_util::{
-    Stream as _, StreamExt as _,
+    Stream, StreamExt as _,
     stream::{self, FusedStream as _},
 };
 
@@ -320,4 +320,98 @@ fn switch_map_scoped_should_drop_switch_to_after_outer_ended() {
     assert_eq!(Rc::strong_count(&captured), 2);
     assert_eq!(poll_next(&mut stream), Poll::Ready(None));
     assert_eq!(Rc::strong_count(&captured), 1);
+}
+
+type EventLog = Rc<RefCell<Vec<&'static str>>>;
+
+/// Logs an event when dropped.
+struct LogOnDrop {
+    log: EventLog,
+    event: &'static str,
+}
+
+impl LogOnDrop {
+    fn new(log: &EventLog, event: &'static str) -> Self {
+        let log = Rc::clone(log);
+        Self { log, event }
+    }
+}
+
+impl Drop for LogOnDrop {
+    fn drop(&mut self) {
+        let Self { log, event } = self;
+        log.borrow_mut().push(event);
+    }
+}
+
+/// Keeps the guard alive until the returned stream is dropped.
+fn guarded_stream<St: Stream + Unpin>(
+    stream: St,
+    guard: LogOnDrop,
+) -> impl Stream<Item = St::Item> + Unpin {
+    stream.map(move |item| {
+        let _ = &guard;
+        item
+    })
+}
+
+#[test]
+fn switch_map_should_drop_ended_outer_stream_before_switching() {
+    let log = EventLog::default();
+    let queue = Rc::new(RefCell::new(VecDeque::from([Some(1)])));
+    let outer = guarded_stream(queued_stream(&queue), LogOnDrop::new(&log, "drop outer"));
+    let mut stream = outer
+        .switch_map({
+            let log = Rc::clone(&log);
+            let guard = LogOnDrop::new(&log, "drop switch_to");
+            move |n| {
+                let _ = &guard;
+                log.borrow_mut().push("switch");
+                guarded_stream(
+                    stream::iter([n * 10]).chain(stream::pending()),
+                    LogOnDrop::new(&log, "drop inner"),
+                )
+            }
+        })
+        .yield_after(NonZeroUsize::MAX);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some(10)));
+    assert_eq!(*log.borrow(), ["switch"]);
+    log.borrow_mut().clear();
+
+    // The last outer item arrives together with the end of the outer stream.
+    queue.borrow_mut().extend([Some(2), None]);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some(20)));
+    assert_eq!(
+        *log.borrow(),
+        ["drop outer", "drop inner", "switch", "drop switch_to"]
+    );
+}
+
+#[test]
+fn switch_map_scoped_should_drop_ended_outer_stream_first() {
+    let log = EventLog::default();
+    let queue = Rc::new(RefCell::new(VecDeque::from([Some(1)])));
+    let outer = guarded_stream(queued_stream(&queue), LogOnDrop::new(&log, "drop outer"));
+    let mut stream = outer
+        .switch_map_scoped({
+            let log = Rc::clone(&log);
+            let guard = LogOnDrop::new(&log, "drop switch_to");
+            move |n| {
+                let _ = &guard;
+                guarded_stream(
+                    stream::iter([n * 10]).chain(stream::pending()),
+                    LogOnDrop::new(&log, "drop inner"),
+                )
+            }
+        })
+        .yield_after(NonZeroUsize::MAX);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some(10)));
+    assert!(log.borrow().is_empty());
+
+    queue.borrow_mut().push_back(None);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(None));
+    assert_eq!(
+        *log.borrow(),
+        ["drop outer", "drop inner", "drop switch_to"]
+    );
 }

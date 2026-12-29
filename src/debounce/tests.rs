@@ -2,15 +2,21 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use std::{
+    cell::RefCell,
+    collections::VecDeque,
     num::NonZeroUsize,
     pin::Pin,
+    rc::Rc,
     task::{Context, Poll},
     time::Duration,
 };
 
 use futures_util::{StreamExt as _, stream};
 
-use crate::{Sleep, StreamExt as _, test_util::poll_next};
+use crate::{
+    Sleep, StreamExt as _,
+    test_util::{poll_next, queued_stream},
+};
 
 /// A [`Sleep`] that is ready immediately.
 #[derive(Debug)]
@@ -68,4 +74,15 @@ fn debounce_with_sleep_should_drop_sleep_after_stream_ended() {
     assert!(format!("{stream:?}").contains("sleep: Some("));
     assert_eq!(poll_next(&mut stream), Poll::Ready(None));
     assert!(format!("{stream:?}").contains("sleep: None"));
+}
+
+#[test]
+fn debounce_with_sleep_should_drop_input_stream_when_yielding_last_item() {
+    let queue = Rc::new(RefCell::new(VecDeque::from([Some(1), None])));
+    let mut stream = queued_stream(&queue)
+        .debounce_with_sleep::<NoSleep>(Duration::ZERO)
+        .yield_after(NonZeroUsize::MAX);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some(1)));
+    assert_eq!(Rc::strong_count(&queue), 1);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(None));
 }

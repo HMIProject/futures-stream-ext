@@ -9,7 +9,10 @@ use std::{
     task::{Context, Poll},
 };
 
-use futures_util::{Stream, stream::Fuse};
+use futures_util::{
+    Stream,
+    stream::{Fuse, FusedStream as _},
+};
 
 /// Polls the latest ready item from the stream.
 ///
@@ -19,7 +22,7 @@ use futures_util::{Stream, stream::Fuse};
 ///
 /// Returns the last ready item, if any, and whether the stream might still
 /// be ready.
-pub(crate) fn poll_latest_ready<St: Stream>(
+fn poll_latest_ready<St: Stream>(
     mut stream: Pin<&mut Fuse<St>>,
     cx: &mut Context<'_>,
     max_ready_count: NonZeroUsize,
@@ -32,6 +35,27 @@ pub(crate) fn poll_latest_ready<St: Stream>(
         latest_item = Some(next_item);
     }
     (latest_item, true)
+}
+
+/// Polls the latest ready item from an input stream, and drops the stream as
+/// soon as it ended.
+///
+/// The input is `None` after the stream ended.
+///
+/// See [`poll_latest_ready()`] for the result.
+pub(crate) fn poll_input<St: Stream>(
+    mut input: Pin<&mut Option<Fuse<St>>>,
+    cx: &mut Context<'_>,
+    max_ready_count: NonZeroUsize,
+) -> (Option<St::Item>, bool) {
+    let Some(mut stream) = input.as_mut().as_pin_mut() else {
+        return (None, false);
+    };
+    let result = poll_latest_ready(stream.as_mut(), cx, max_ready_count);
+    if stream.is_terminated() {
+        input.set(None);
+    }
+    result
 }
 
 /// Returns `Pending` and wakes the task if the stream might still be ready.
