@@ -13,8 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The stream type `Latched` marks streams whose last item remains valid after they ended.
-  Its own combinators, e.g. `map()` and `switch_map()`, preserve the marker.
+  Its own combinators, e.g. `map()`, `switch_map()` and `combine_latest()`, preserve the marker.
   `BoxLatched` is its boxed variant, created by `Latched::boxed()`.
+- `StreamExt::combine_latest()` yields the latest items of two streams as a pair whenever either of them yields a new item, like `combineLatest` in RxJS.
+  The last item of a stream that ended remains in effect until both streams ended.
+- `StreamExt::combine_latest_scoped()` combines the latest items like `combine_latest()`, but ends as soon as either stream ended.
 
 ### Changed
 
