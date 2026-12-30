@@ -3,7 +3,7 @@
 
 # yaml-language-server: $schema=https://json.schemastore.org/github-workflow
 
-# Same as the file name
+# Same as file name.
 name: pre-commit
 
 permissions:
@@ -16,8 +16,13 @@ on:
       - main
   workflow_dispatch:
 
+# Cancel superseded runs of pull requests, but never those on main.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 env:
-  # Disable incremental compilation for faster from-scratch builds
+  # Disable incremental compilation for faster from-scratch builds.
   CARGO_INCREMENTAL: 0
   # Disable debug info to improve cache efficiency
   CARGO_PROFILE_TEST_DEBUG: 0
@@ -38,6 +43,9 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+
+      - name: Install cargo-hack
+        uses: taiki-e/install-action@cargo-hack
 
       - name: Check out repository
         uses: actions/checkout@v7

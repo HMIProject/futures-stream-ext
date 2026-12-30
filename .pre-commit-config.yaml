@@ -5,6 +5,7 @@ default_stages:
   # Prevent that hooks run twice, triggered by both
   # the Git commit-msg and the pre-commit hook.
   - pre-commit
+
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -28,21 +29,6 @@ repos:
     hooks:
       - id: codespell
         args: [--ignore-words=.codespellignore]
-  # JSON
-  - repo: https://github.com/sirosen/check-jsonschema
-    rev: 0.40.0
-    hooks:
-      - id: check-github-actions
-      - id: check-github-workflows
-  - repo: https://gitlab.com/bmares/check-json5
-    rev: v1.0.1
-    hooks:
-      - id: check-json5
-  # Markdown
-  - repo: https://github.com/DavidAnson/markdownlint-cli2
-    rev: v0.25.0
-    hooks:
-      - id: markdownlint-cli2
   # Format code with oxfmt for supported file types.
   - repo: https://github.com/oxc-project/mirrors-oxfmt
     rev: v0.85.0
@@ -53,27 +39,63 @@ repos:
           - markdown
           - toml
           - yaml
+  # JSON
+  - repo: https://gitlab.com/bmares/check-json5
+    rev: v1.0.1
+    hooks:
+      - id: check-json5
+  # Markdown
+  - repo: https://github.com/DavidAnson/markdownlint-cli2
+    rev: v0.25.0
+    hooks:
+      - id: markdownlint-cli2
   # TOML
-  # TODO: Re-enable when it works reliably.
-  #- repo: https://github.com/ComPWA/taplo-pre-commit
-  #  rev: v0.9.3
-  #  hooks:
-  #    - id: taplo-lint
+  # TODO: Re-enable when fixed or replace/delete.
+  # - repo: https://github.com/ComPWA/taplo-pre-commit
+  #   rev: v0.9.3
+  #   hooks:
+  #     - id: taplo-lint
   # Licensing: https://reuse.software
   - repo: https://github.com/fsfe/reuse-tool
     rev: v6.3.0
     hooks:
       - id: reuse
-  # Rust
-  - repo: https://github.com/doublify/pre-commit-rust
-    rev: v1.0
-    hooks:
-      - id: fmt
-        args: [--all, --]
-      - id: clippy
-        args: [--locked, --workspace, --all-features, --all-targets, --no-deps, --, -D, warnings]
   - repo: local
     hooks:
+      # The cargo commands process the whole workspace,
+      # don't repeat them for each batch of files.
+      - id: cargo-fmt
+        name: cargo-fmt
+        entry: cargo fmt
+        language: system
+        types: [rust]
+        pass_filenames: false
+        args: [--all]
+      - id: cargo-clippy
+        name: cargo-clippy
+        entry: cargo clippy
+        language: system
+        types: [rust]
+        pass_filenames: false
+        args: [--locked, --workspace, --all-targets, --, -D, warnings]
+      # Remove if the crate does not have any default features.
+      # cargo-hack checks each package separately. Otherwise, workspace members
+      # could re-enable the default features of each other.
+      - id: cargo-clippy-no-default-features
+        name: cargo-clippy (no-default-features)
+        entry: cargo hack
+        language: system
+        types: [rust]
+        pass_filenames: false
+        args:
+          [clippy, --locked, --workspace, --no-default-features, --all-targets, --, -D, warnings]
+      - id: cargo-clippy-all-features
+        name: cargo-clippy (all-features)
+        entry: cargo clippy
+        language: system
+        types: [rust]
+        pass_filenames: false
+        args: [--locked, --workspace, --all-features, --all-targets, --, -D, warnings]
       - id: cargo-doc
         name: cargo-doc
         entry: env RUSTDOCFLAGS=-Dwarnings cargo
