@@ -3,6 +3,7 @@
 
 use std::{num::NonZeroUsize, time::Duration};
 
+use futures_util::{StreamExt as _, stream};
 use tokio::time::Instant;
 
 use super::test_util::{DefaultResetSleep, collect_with_millis, ms, scheduled_stream};
@@ -171,6 +172,18 @@ async fn should_emit_items_immediately_with_zero_delay() {
         debounce_schedule_with_max_ready_count(Duration::ZERO, schedule, 100, NonZeroUsize::MIN)
             .await
     );
+}
+
+/// Uses the real clock. With a paused clock, a sleep with a zero duration is
+/// usually ready when polled for the first time.
+#[tokio::test]
+async fn should_emit_every_ready_item_with_zero_delay_and_a_running_clock() {
+    let expected = (0..1000).collect::<Vec<_>>();
+    let actual = stream::iter(0..1000)
+        .debounce(Duration::ZERO)
+        .collect::<Vec<_>>()
+        .await;
+    assert_eq!(expected, actual);
 }
 
 #[tokio::test(start_paused = true)]

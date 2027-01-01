@@ -22,6 +22,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `next_period_delay()` no longer panics for huge periods of more than about 584 years.
 - `Throttle` invokes `Throttler::on_tick()` also for the last item if the input stream ended while
   that item was pending.
+- `debounce()` with a zero delay yields every item, as documented. It discarded most of the items
+  that were ready at the same time, unless the Tokio clock was paused.
 
 ## [0.7.2] - 2026-12-29
 
