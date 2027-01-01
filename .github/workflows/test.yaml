@@ -3,7 +3,7 @@
 
 # yaml-language-server: $schema=https://json.schemastore.org/github-workflow
 
-# Same as the file name
+# Same as file name.
 name: test
 
 permissions:
@@ -16,21 +16,41 @@ on:
       - main
   workflow_dispatch:
 
+# Cancel superseded runs of pull requests, but never those on main.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 env:
-  # Disable incremental compilation for faster from-scratch builds
+  # Disable incremental compilation for faster from-scratch builds.
   CARGO_INCREMENTAL: 0
-  # Disable debug info to improve cache efficiency
+  # Disable debug info to improve cache efficiency.
   CARGO_PROFILE_TEST_DEBUG: 0
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: short
 
 jobs:
+  toolchains:
+    uses: ./.github/workflows/rust-toolchains.yaml
+
   run:
+    needs: toolchains
+
     runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # Runs with `stable` and the minimum supported Rust version (`msrv`).
+        # The latter is skipped if both are the same version.
+        include: ${{ fromJSON(needs.toolchains.outputs.matrix) }}
 
     steps:
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        # The branch `master` requires an explicit toolchain.
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain || needs.toolchains.outputs.msrv }}
 
       - name: Check out repository
         uses: actions/checkout@v7
@@ -46,8 +66,8 @@ jobs:
           # The cache should not be shared between different workflows and jobs.
           shared-key: ${{ github.workflow }}-${{ github.job }}
 
-      - name: Run tests (no default features)
-        run: cargo test --locked --no-default-features
+      - name: Run tests
+        run: cargo test --locked --workspace
 
       - name: Run tests (all features)
-        run: cargo test --locked --all-features
+        run: cargo test --locked --workspace --all-features

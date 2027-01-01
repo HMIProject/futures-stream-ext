@@ -11,8 +11,8 @@ repository = "https://github.com/HMIProject/futures-stream-ext"
 categories = ["asynchronous"]
 keywords = ["async", "stream"]
 edition = "2024"
-# Keep in sync with `.github/workflows/audit-dependencies.yaml`.
-rust-version = "1.89"
+# The workflow `.github/workflows/rust-toolchains.yaml` extracts the version from this line.
+rust-version = "1.97"
 include = ["/src", "/CHANGELOG.md", "/README.md", "/LICENSES"]
 
 [dependencies]
@@ -31,14 +31,16 @@ tokio = ["dep:tokio"]
 all-features = true
 
 [lints.rust]
+elided_lifetimes_in_paths = "warn"
+explicit_outlives_requirements = "warn"
 let_underscore = "warn"
 missing_debug_implementations = "warn"
-rust_2018_idioms = "warn"
 unreachable_pub = "warn"
 unsafe_code = "warn"
 unused = "warn"
 
 [lints.clippy]
+# The explicit priority is required by clippy for the MSRV.
 pedantic = { level = "warn", priority = -1 }
 clone_on_ref_ptr = "warn"
 missing_const_for_fn = "warn"

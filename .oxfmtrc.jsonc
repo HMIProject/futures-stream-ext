@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: The futures-stream-ext authors
+// SPDX-License-Identifier: CC0-1.0
+{
+  "singleQuote": true,
+  "overrides": [
+    {
+      "files": ["**/*.yaml", "**/*.yml"],
+      "options": {
+        // In double quotes you can use escapes.
+        "singleQuote": false,
+      },
+    },
+    {
+      "files": ["**/*.md"],
+      "options": {
+        "proseWrap": "always",
+      },
+    },
+  ],
+}
