@@ -18,6 +18,11 @@ use crate::{
     sleep::reset_or_sleep,
 };
 
+/// Limits how often yielding an item is postponed to skip ready items.
+///
+/// Ensures progress for input streams that are always ready.
+const MAX_POSTPONED_COUNT: usize = 1024;
+
 /// Interval edge trigger variants
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IntervalEdge {
@@ -58,6 +63,23 @@ pub trait Throttler {
     /// input stream since the last tick. The throttler should start the next
     /// interval only if `item_yielded` is `true`.
     fn on_tick(self: Pin<&mut Self>, item_yielded: bool);
+
+    /// Whether to skip ready items of the input stream before yielding.
+    ///
+    /// Called after a tick has been ready and before `on_tick()`, if more items
+    /// of the input stream might be ready. If `true`, the throttled stream
+    /// continues to consume the input stream until it is pending, and then
+    /// yields the latest item. The number of skipped items is limited to ensure
+    /// progress for input streams that are always ready.
+    ///
+    /// Return `true` if the tick has been delayed and might be handled late.
+    /// Otherwise, a consumer that is too slow receives outdated items.
+    ///
+    /// The default implementation returns `false`, i.e. the pending item is
+    /// yielded immediately.
+    fn skip_ready_items(&self) -> bool {
+        false
+    }
 }
 
 pin_project! {
@@ -78,6 +100,10 @@ pin_project! {
         // Set until `on_first_item` has been called and
         // again after `on_tick` has been called with `false`.
         throttler_idle: bool,
+        // How often yielding the pending item has been postponed since the tick
+        // has been ready. If not zero, `on_tick` has not been called yet for this
+        // tick and `poll_tick` must not be called again until then.
+        postponed_count: usize,
     }
 }
 
@@ -89,6 +115,7 @@ impl<St: Stream, Th> Throttle<St, Th> {
             max_ready_count: NonZeroUsize::MIN,
             pending_item: None,
             throttler_idle: true,
+            postponed_count: 0,
         }
     }
 
@@ -136,7 +163,16 @@ where
             return Poll::Ready(None);
         }
 
-        if throttler.as_mut().poll_tick(cx).is_ready() {
+        if *this.postponed_count > 0 || throttler.as_mut().poll_tick(cx).is_ready() {
+            if stream_maybe_ready
+                && *this.postponed_count < MAX_POSTPONED_COUNT
+                && throttler.skip_ready_items()
+            {
+                // The pending item might be outdated.
+                *this.postponed_count += 1;
+                return pending_and_wake_if(cx, stream_maybe_ready);
+            }
+            *this.postponed_count = 0;
             let yielded_item = this.pending_item.take();
             throttler.on_tick(yielded_item.is_some());
             *this.throttler_idle = yielded_item.is_none();
@@ -191,12 +227,16 @@ pin_project! {
     /// pending. After an interval without items the throttler is idle again,
     /// e.g. before `f` arrives.
     ///
-    /// The `max_ready_count` of [`Throttle::yield_after()`]
-    /// only affects which items are yielded if a tick is ready while multiple
-    /// items are ready at the same time:
+    /// At the end of an interval, all items that are ready are skipped except for
+    /// the latest one. A consumer that is slower than the `period` receives the
+    /// latest item whenever it polls the stream, not a backlog of outdated items.
+    /// Only if the input stream remains ready, an item is yielded after skipping
+    /// at least 1024 items.
     ///
-    /// - With [`IntervalEdge::Trailing`], items that are ready at the same time
-    ///   fall into the same interval anyway. A greater value only improves the
+    /// The `max_ready_count` of [`Throttle::yield_after()`] affects which items are
+    /// yielded only if a tick is ready without waiting for the end of an interval:
+    ///
+    /// - With [`IntervalEdge::Trailing`], a greater value only improves the
     ///   efficiency.
     /// - With [`IntervalEdge::Leading`], the first item of a burst is yielded
     ///   immediately. [`NonZeroUsize::MIN`] yields the first ready item, a greater
@@ -295,6 +335,12 @@ impl<S: Sleep> Throttler for IntervalThrottler<S> {
                     .reset_next_period(*period);
             }
         }
+    }
+
+    fn skip_ready_items(&self) -> bool {
+        // The end of an interval might be noticed late. The first tick and
+        // the ticks without throttling are ready immediately.
+        matches!(self.state, IntervalThrottlerState::Sleeping)
     }
 }
 
