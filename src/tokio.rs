@@ -35,6 +35,10 @@ impl crate::Sleep for tokio::time::Sleep {
             crate::next_period_delay(now.saturating_duration_since(self.deadline()), period);
         tokio::time::Sleep::reset(self, deadline_after(now, delay));
     }
+
+    fn is_overdue(&self) -> bool {
+        self.deadline() <= Instant::now()
+    }
 }
 
 #[cfg(test)]

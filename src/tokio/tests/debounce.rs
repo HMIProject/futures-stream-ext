@@ -1,13 +1,16 @@
 // SPDX-FileCopyrightText: The futures-stream-ext authors
 // SPDX-License-Identifier: MPL-2.0
 
-use std::{num::NonZeroUsize, time::Duration};
+use std::{num::NonZeroUsize, pin::pin, task::Poll, time::Duration};
 
 use futures_util::{StreamExt as _, stream};
-use tokio::time::Instant;
+use tokio::time::{Instant, advance};
 
 use super::test_util::{DefaultResetSleep, collect_with_millis, ms, scheduled_stream};
-use crate::{Sleep, StreamExt as _};
+use crate::{
+    Sleep, StreamExt as _,
+    test_util::{new_queue, poll_next, queued_stream},
+};
 
 #[tokio::test(start_paused = true)]
 async fn should_debounce_a_periodic_input_stream() {
@@ -184,6 +187,37 @@ async fn should_emit_every_ready_item_with_zero_delay_and_a_running_clock() {
         .collect::<Vec<_>>()
         .await;
     assert_eq!(expected, actual);
+}
+
+async fn should_emit_an_elapsed_item_if_polled_late_with_sleep<S: Sleep>() {
+    let started_at = Instant::now();
+    let mut debounced =
+        pin!(scheduled_stream(started_at, [(0, 0), (12, 1)], 100).debounce_with_sleep::<S>(ms(10)));
+    assert_eq!(Poll::Pending, poll_next(&mut debounced));
+    // Both the delay of the first item has elapsed and the second item is ready.
+    advance(ms(13)).await;
+    assert_eq!(Poll::Ready(Some(0)), poll_next(&mut debounced));
+    // The delay of the second item starts when it is received.
+    let actual = collect_with_millis(started_at, debounced).await;
+    assert_eq!(vec![(23, 1)], actual);
+}
+
+#[tokio::test(start_paused = true)]
+async fn should_emit_an_elapsed_item_if_polled_late() {
+    should_emit_an_elapsed_item_if_polled_late_with_sleep::<tokio::time::Sleep>().await;
+    should_emit_an_elapsed_item_if_polled_late_with_sleep::<DefaultResetSleep>().await;
+}
+
+/// Uses the real clock. Tokio processes its timers only after the test yields
+/// to the runtime.
+#[tokio::test]
+async fn should_emit_an_elapsed_item_if_the_executor_is_blocked() {
+    let queue = new_queue([0]);
+    let mut debounced = pin!(queued_stream(&queue).debounce(ms(1)));
+    assert_eq!(Poll::Pending, poll_next(&mut debounced));
+    std::thread::sleep(ms(2));
+    queue.borrow_mut().push_back(1);
+    assert_eq!(Poll::Ready(Some(0)), poll_next(&mut debounced));
 }
 
 #[tokio::test(start_paused = true)]
