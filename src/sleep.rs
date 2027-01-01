@@ -3,6 +3,8 @@
 
 use std::{pin::Pin, time::Duration};
 
+const NANOS_PER_SEC: u128 = Duration::from_secs(1).as_nanos();
+
 pub trait Sleep: Future<Output = ()> + Sized {
     /// Suspends the task for the given duration.
     fn sleep(duration: Duration) -> Self;
@@ -52,8 +54,12 @@ pub fn next_period_delay(elapsed: Duration, period: Duration) -> Duration {
     }
     // Skip missed periods and align with the schedule.
     let behind_nanos = elapsed.as_nanos() % period.as_nanos();
-    let behind =
-        Duration::from_nanos(u64::try_from(behind_nanos).expect("remainder is less than period"));
+    // The total nanoseconds of a huge remainder might not fit into `u64`,
+    // but its seconds always do.
+    let behind = Duration::new(
+        u64::try_from(behind_nanos / NANOS_PER_SEC).expect("remainder is less than period"),
+        u32::try_from(behind_nanos % NANOS_PER_SEC).expect("less than a second"),
+    );
     period.saturating_sub(behind)
 }
 

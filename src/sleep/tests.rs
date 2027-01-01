@@ -27,3 +27,19 @@ fn next_period_delay_should_skip_missed_periods() {
         );
     }
 }
+
+#[test]
+fn next_period_delay_should_support_huge_periods() {
+    // The remainder in nanoseconds exceeds `u64::MAX`.
+    assert_eq!(
+        Duration::new(20_999_999_999, 999_999_999),
+        next_period_delay(
+            Duration::new(59_000_000_000, 1),
+            Duration::from_secs(40_000_000_000)
+        )
+    );
+    assert_eq!(
+        Duration::MAX,
+        next_period_delay(Duration::MAX, Duration::MAX)
+    );
+}
