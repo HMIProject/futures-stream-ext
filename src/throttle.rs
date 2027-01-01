@@ -133,7 +133,8 @@ where
             // Stream has finished.
             if this.pending_item.is_some() {
                 // Yield the last pending item when the throttler is ready.
-                ready!(throttler.poll_tick(cx));
+                ready!(throttler.as_mut().poll_tick(cx));
+                throttler.on_tick(true);
             }
             this.throttler.set(None);
             return Poll::Ready(this.pending_item.take());

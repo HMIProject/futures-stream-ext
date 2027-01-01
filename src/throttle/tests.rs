@@ -97,3 +97,31 @@ fn throttle_should_drop_throttler_after_stream_ended_without_pending_item() {
     // Polling the ended stream again is safe.
     assert_eq!(poll_next(&mut stream), Poll::Ready(None));
 }
+
+/// A [`Throttler`] that is always ready and records the calls of `on_tick`.
+#[derive(Debug)]
+struct RecordingThrottler(Rc<RefCell<Vec<bool>>>);
+
+impl Throttler for RecordingThrottler {
+    fn poll_tick(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<()> {
+        Poll::Ready(())
+    }
+
+    fn on_first_item(self: Pin<&mut Self>) {}
+
+    fn on_tick(self: Pin<&mut Self>, item_yielded: bool) {
+        self.0.borrow_mut().push(item_yielded);
+    }
+}
+
+#[test]
+fn throttle_should_call_on_tick_for_last_item_after_stream_ended() {
+    let ticks = Rc::new(RefCell::new(Vec::new()));
+    let mut stream = stream::iter([1])
+        .throttle(RecordingThrottler(Rc::clone(&ticks)))
+        .yield_after(NonZeroUsize::MAX);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some(1)));
+    assert_eq!(*ticks.borrow(), [true]);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(None));
+    assert_eq!(*ticks.borrow(), [true]);
+}

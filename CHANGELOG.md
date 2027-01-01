@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `next_period_delay()` no longer panics for huge periods of more than about 584 years.
+- `Throttle` invokes `Throttler::on_tick()` also for the last item if the input stream ended while
+  that item was pending.
 
 ## [0.7.2] - 2026-12-29
 
