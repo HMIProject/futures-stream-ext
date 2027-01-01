@@ -13,6 +13,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - **Breaking:** The minimum supported Rust version is 1.97.
+- `Debounce`, `Throttle`, `SwitchMap` and `CombineLatest` no longer wrap their input streams into
+  `Fuse`. This makes them smaller for some input streams, e.g. boxed ones, and otherwise only
+  affects their `Debug` output.
 
 ### Fixed
 

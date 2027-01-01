@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use futures_util::{Stream, StreamExt as _, stream::Fuse};
+use futures_util::Stream;
 use pin_project_lite::pin_project;
 
 use crate::{
@@ -30,7 +30,7 @@ pin_project! {
     pub struct Debounce<St: Stream, S> {
         // `None` after the input stream ended to release its resources early.
         #[pin]
-        stream: Option<Fuse<St>>,
+        stream: Option<St>,
 
         delay: Duration,
 
@@ -47,9 +47,9 @@ pin_project! {
 }
 
 impl<St: Stream, S> Debounce<St, S> {
-    pub(crate) fn new(stream: St, delay: Duration) -> Self {
+    pub(crate) const fn new(stream: St, delay: Duration) -> Self {
         Self {
-            stream: Some(stream.fuse()),
+            stream: Some(stream),
             delay,
             max_ready_count: NonZeroUsize::MIN,
             pending_item: None,

@@ -8,13 +8,10 @@ use std::{
     task::{Context, Poll},
 };
 
-use futures_util::{
-    Stream, StreamExt as _,
-    stream::{Fuse, FusedStream},
-};
+use futures_util::{Stream, stream::FusedStream};
 use pin_project_lite::pin_project;
 
-use crate::poll::{pending_and_wake_if, poll_input};
+use crate::poll::{input_size_hint, pending_and_wake_if, poll_input};
 
 #[cfg(doc)]
 use super::StreamExt;
@@ -37,7 +34,7 @@ pin_project! {
         // `None` after the outer stream ended to release its resources early,
         // while the last inner stream might still be active.
         #[pin]
-        outer: Option<Fuse<St>>,
+        outer: Option<St>,
 
         // `None` before the first outer item and after the current inner stream ended.
         // In `Mode::Scoped` also `None` after the outer stream ended, i.e. it never
@@ -72,29 +69,27 @@ where
     }
 }
 
-impl<St: Stream, U, F> SwitchMap<St, U, F> {
-    pub(super) fn new(outer: St, switch_to: F) -> Self {
+impl<St, U, F> SwitchMap<St, U, F> {
+    pub(super) const fn new(outer: St, switch_to: F) -> Self {
         Self::with_mode(outer, switch_to, Mode::Latched)
     }
 
-    pub(super) fn new_scoped(outer: St, switch_to: F) -> Self {
+    pub(super) const fn new_scoped(outer: St, switch_to: F) -> Self {
         Self::with_mode(outer, switch_to, Mode::Scoped)
     }
 
-    fn with_mode(outer: St, switch_to: F, mode: Mode) -> Self {
+    const fn with_mode(outer: St, switch_to: F, mode: Mode) -> Self {
         Self {
-            outer: Some(outer.fuse()),
+            outer: Some(outer),
             inner: None,
             switch_to: Some(switch_to),
             mode,
             max_ready_count: NonZeroUsize::MIN,
         }
     }
-}
 
-impl<St, U, F> SwitchMap<St, U, F> {
     /// Yields to the executor after consuming `max_ready_count` consecutive
-    /// ready items of the input stream.
+    /// ready items of the outer stream.
     ///
     /// Defaults to [`NonZeroUsize::MIN`]. See
     /// [Polling ready items](crate::StreamExt#polling-ready-items) for how to
@@ -180,7 +175,7 @@ where
             // The current inner stream could be replaced at any time.
             return (0, None);
         }
-        self.inner.as_ref().map_or((0, Some(0)), Stream::size_hint)
+        input_size_hint(self.inner.as_ref())
     }
 }
 

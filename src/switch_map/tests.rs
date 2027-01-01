@@ -3,7 +3,6 @@
 
 use std::{
     cell::RefCell,
-    collections::VecDeque,
     num::NonZeroUsize,
     pin::pin,
     rc::Rc,
@@ -17,7 +16,7 @@ use futures_util::{
 
 use crate::{
     StreamExt as _,
-    test_util::{WakeFlag, assert_not_unpin, poll_next, queued_stream},
+    test_util::{WakeFlag, assert_not_unpin, new_queue, poll_next, queued_stream},
 };
 
 #[test]
@@ -32,7 +31,7 @@ fn switch_map_yields_only_inner_items_of_last_ready_outer_item() {
 
 #[test]
 fn switch_map_continues_after_inner_ended_while_outer_continues() {
-    let queue = Rc::new(RefCell::new(VecDeque::from([1])));
+    let queue = new_queue([1]);
     let mut stream = queued_stream(&queue)
         .switch_map(|n| stream::iter([n * 10]))
         .yield_after(NonZeroUsize::MAX);
@@ -47,7 +46,7 @@ fn switch_map_continues_after_inner_ended_while_outer_continues() {
 
 #[test]
 fn switch_map_discards_pending_items_of_stale_inner_stream() {
-    let queue = Rc::new(RefCell::new(VecDeque::from([1])));
+    let queue = new_queue([1]);
     let mut stream = queued_stream(&queue)
         .switch_map(|n| stream::iter([n * 10, n * 10 + 1]).chain(stream::pending()))
         .yield_after(NonZeroUsize::MAX);
@@ -62,12 +61,12 @@ fn switch_map_discards_pending_items_of_stale_inner_stream() {
 #[test]
 fn switch_map_accepts_streams_that_are_not_unpin() {
     let outer = stream::once(async { 1 });
-    assert_not_unpin(&outer);
+    assert_not_unpin!(outer);
     let mut stream = pin!(
         outer
             .switch_map(|n| {
                 let inner = stream::once(async move { n * 10 });
-                assert_not_unpin(&inner);
+                assert_not_unpin!(inner);
                 inner
             })
             .yield_after(NonZeroUsize::MAX)
@@ -149,21 +148,14 @@ fn switch_map_should_drop_switch_to_after_outer_ended() {
 
 #[test]
 fn switch_map_should_drop_outer_stream_after_it_ended() {
-    let captured = Rc::new(());
-    let mut stream = stream::iter([1])
-        .map({
-            let captured = Rc::clone(&captured);
-            move |n| {
-                let _ = &captured;
-                n
-            }
-        })
-        .switch_map(|n| stream::iter([n * 10]).chain(stream::pending()));
+    let queue = new_queue([Some(1), None]);
+    let mut stream =
+        queued_stream(&queue).switch_map(|n| stream::iter([n * 10]).chain(stream::pending()));
     assert_eq!(poll_next(&mut stream), Poll::Ready(Some(10)));
-    assert_eq!(Rc::strong_count(&captured), 2);
+    assert_eq!(Rc::strong_count(&queue), 2);
     // The outer stream ended, but the inner stream is still active.
     assert_eq!(poll_next(&mut stream), Poll::Pending);
-    assert_eq!(Rc::strong_count(&captured), 1);
+    assert_eq!(Rc::strong_count(&queue), 1);
     assert!(!stream.is_terminated());
 }
 
@@ -221,20 +213,16 @@ fn switch_map_should_implement_debug_for_closures() {
 
 #[test]
 fn switch_map_scoped_should_drop_inner_stream_when_outer_ends() {
-    let queue = Rc::new(RefCell::new(VecDeque::from([1])));
+    let queue = new_queue([Some(1)]);
     let captured = Rc::new(());
     let mut stream = queued_stream(&queue)
-        .take_while(|n| futures_util::future::ready(*n != 0))
         .switch_map_scoped({
             let captured = Rc::clone(&captured);
             move |n| {
-                let guard = Rc::clone(&captured);
-                stream::iter([n * 10, n * 10 + 1])
-                    .chain(stream::pending())
-                    .map(move |item| {
-                        let _ = &guard;
-                        item
-                    })
+                guarded_stream(
+                    stream::iter([n * 10, n * 10 + 1]).chain(stream::pending()),
+                    Rc::clone(&captured),
+                )
             }
         })
         .yield_after(NonZeroUsize::MAX);
@@ -243,7 +231,7 @@ fn switch_map_scoped_should_drop_inner_stream_when_outer_ends() {
     assert_eq!(Rc::strong_count(&captured), 3);
 
     // The outer stream ends while the inner stream still has a ready item.
-    queue.borrow_mut().push_back(0);
+    queue.borrow_mut().push_back(None);
     assert_eq!(poll_next(&mut stream), Poll::Ready(None));
     assert_eq!(Rc::strong_count(&captured), 1);
     assert!(stream.is_terminated());
@@ -278,7 +266,7 @@ fn switch_map_scoped_should_wake_up_when_outer_ends_while_inner_is_pending() {
 
 #[test]
 fn switch_map_scoped_should_continue_after_inner_ended_while_outer_continues() {
-    let queue = Rc::new(RefCell::new(VecDeque::from([1])));
+    let queue = new_queue([1]);
     let mut stream = queued_stream(&queue)
         .switch_map_scoped(|n| stream::iter([n * 10]))
         .yield_after(NonZeroUsize::MAX);
@@ -345,9 +333,9 @@ impl Drop for LogOnDrop {
 }
 
 /// Keeps the guard alive until the returned stream is dropped.
-fn guarded_stream<St: Stream + Unpin>(
+fn guarded_stream<St: Stream + Unpin, G>(
     stream: St,
-    guard: LogOnDrop,
+    guard: G,
 ) -> impl Stream<Item = St::Item> + Unpin {
     stream.map(move |item| {
         let _ = &guard;
@@ -358,7 +346,7 @@ fn guarded_stream<St: Stream + Unpin>(
 #[test]
 fn switch_map_should_drop_ended_outer_stream_before_switching() {
     let log = EventLog::default();
-    let queue = Rc::new(RefCell::new(VecDeque::from([Some(1)])));
+    let queue = new_queue([Some(1)]);
     let outer = guarded_stream(queued_stream(&queue), LogOnDrop::new(&log, "drop outer"));
     let mut stream = outer
         .switch_map({
@@ -390,7 +378,7 @@ fn switch_map_should_drop_ended_outer_stream_before_switching() {
 #[test]
 fn switch_map_scoped_should_drop_ended_outer_stream_first() {
     let log = EventLog::default();
-    let queue = Rc::new(RefCell::new(VecDeque::from([Some(1)])));
+    let queue = new_queue([Some(1)]);
     let outer = guarded_stream(queued_stream(&queue), LogOnDrop::new(&log, "drop outer"));
     let mut stream = outer
         .switch_map_scoped({

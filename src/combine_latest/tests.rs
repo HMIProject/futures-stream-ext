@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: The futures-stream-ext authors
 // SPDX-License-Identifier: MPL-2.0
 
-use std::{cell::RefCell, collections::VecDeque, num::NonZeroUsize, pin::pin, rc::Rc, task::Poll};
+use std::{num::NonZeroUsize, pin::pin, rc::Rc, task::Poll};
 
 use futures_util::{
     Stream as _, StreamExt as _,
@@ -10,13 +10,13 @@ use futures_util::{
 
 use crate::{
     StreamExt as _,
-    test_util::{assert_not_unpin, poll_next, queued_stream},
+    test_util::{assert_not_unpin, new_queue, poll_next, queued_stream},
 };
 
 #[test]
 fn combine_latest_waits_for_first_item_of_both_streams() {
-    let first = Rc::new(RefCell::new(VecDeque::from([1])));
-    let second = Rc::new(RefCell::new(VecDeque::new()));
+    let first = new_queue([1]);
+    let second = new_queue([]);
     let mut stream = queued_stream(&first).combine_latest(queued_stream(&second));
     assert_eq!(poll_next(&mut stream), Poll::Pending);
 
@@ -37,8 +37,8 @@ fn combine_latest_waits_for_first_item_of_both_streams() {
 
 #[test]
 fn combine_latest_keeps_last_item_of_ended_stream() {
-    let first = Rc::new(RefCell::new(VecDeque::from([Some(1), None])));
-    let second = Rc::new(RefCell::new(VecDeque::from([Some(10)])));
+    let first = new_queue([Some(1), None]);
+    let second = new_queue([Some(10)]);
     let mut stream = queued_stream(&first)
         .combine_latest(queued_stream(&second))
         .yield_after(NonZeroUsize::MAX);
@@ -59,8 +59,8 @@ fn combine_latest_keeps_last_item_of_ended_stream() {
 
 #[test]
 fn combine_latest_scoped_ends_as_soon_as_either_stream_ended() {
-    let first = Rc::new(RefCell::new(VecDeque::from([Some(1)])));
-    let second = Rc::new(RefCell::new(VecDeque::from([Some(10)])));
+    let first = new_queue([Some(1)]);
+    let second = new_queue([Some(10)]);
     let mut stream = queued_stream(&first).combine_latest_scoped(queued_stream(&second));
     assert_eq!(poll_next(&mut stream), Poll::Ready(Some((1, 10))));
 
@@ -74,8 +74,8 @@ fn combine_latest_scoped_ends_as_soon_as_either_stream_ended() {
 
 #[test]
 fn combine_latest_should_drop_input_stream_after_it_ended() {
-    let first = Rc::new(RefCell::new(VecDeque::from([Some(1), None])));
-    let second = Rc::new(RefCell::new(VecDeque::from([Some(10)])));
+    let first = new_queue([Some(1), None]);
+    let second = new_queue([Some(10)]);
     let mut stream = queued_stream(&first).combine_latest(queued_stream(&second));
     assert_eq!(poll_next(&mut stream), Poll::Ready(Some((1, 10))));
     assert_eq!(Rc::strong_count(&first), 2);
@@ -94,8 +94,8 @@ fn combine_latest_should_drop_input_stream_after_it_ended() {
 fn combine_latest_ends_and_drops_both_streams_if_a_stream_ended_empty() {
     // Either of the input streams could end first.
     for (first_item, second_item) in [(None, Some(10)), (Some(1), None)] {
-        let first = Rc::new(RefCell::new(VecDeque::from([first_item])));
-        let second = Rc::new(RefCell::new(VecDeque::from([second_item])));
+        let first = new_queue([first_item]);
+        let second = new_queue([second_item]);
         let mut stream = queued_stream(&first).combine_latest(queued_stream(&second));
         assert_eq!(poll_next(&mut stream), Poll::Ready(None));
         assert!(stream.is_terminated());
@@ -108,8 +108,8 @@ fn combine_latest_ends_and_drops_both_streams_if_a_stream_ended_empty() {
 fn combine_latest_scoped_should_drop_both_streams_when_either_ends() {
     // Either of the input streams could end first.
     for first_ends in [true, false] {
-        let first = Rc::new(RefCell::new(VecDeque::from([Some(1)])));
-        let second = Rc::new(RefCell::new(VecDeque::from([Some(10)])));
+        let first = new_queue([Some(1)]);
+        let second = new_queue([Some(10)]);
         let mut stream = queued_stream(&first).combine_latest_scoped(queued_stream(&second));
         assert_eq!(poll_next(&mut stream), Poll::Ready(Some((1, 10))));
 
@@ -135,8 +135,8 @@ fn combine_latest_scoped_should_drop_both_streams_when_either_ends() {
 fn combine_latest_accepts_streams_that_are_not_unpin() {
     let first = stream::once(async { 1 });
     let second = stream::once(async { 10 });
-    assert_not_unpin(&first);
-    assert_not_unpin(&second);
+    assert_not_unpin!(first);
+    assert_not_unpin!(second);
     let mut stream = pin!(first.combine_latest(second));
     assert_eq!(poll_next(&mut stream), Poll::Ready(Some((1, 10))));
     assert_eq!(poll_next(&mut stream), Poll::Ready(None));

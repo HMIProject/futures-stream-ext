@@ -16,23 +16,23 @@ use std::{
 
 use futures_util::{StreamExt as _, stream};
 
-pub(crate) fn assert_not_unpin<S>(_future_or_stream: &S) {
-    struct Check<T: ?Sized>(std::marker::PhantomData<T>);
+/// Fails to compile if the type of the given value is `Unpin`.
+///
+/// Must be a macro, because the bounds of a generic function would hide whether
+/// the concrete type is `Unpin`.
+macro_rules! assert_not_unpin {
+    ($value:expr) => {{
+        trait AmbiguousIfUnpin<A> {
+            fn check(&self) {}
+        }
+        impl<T> AmbiguousIfUnpin<()> for T {}
+        impl<T: Unpin> AmbiguousIfUnpin<u8> for T {}
 
-    #[expect(dead_code)]
-    trait AmbiguousIfUnpin {
-        fn assert() {}
-    }
-    impl<T: ?Sized + Unpin> AmbiguousIfUnpin for Check<T> {}
-
-    trait AmbiguousAlways {
-        fn assert() {}
-    }
-    impl<T: ?Sized> AmbiguousAlways for Check<T> {}
-
-    // Triggers a "multiple applicable items in scope" error ONLY if S: Unpin
-    <Check<S>>::assert();
+        // The type parameter of the trait can only be inferred if a single impl applies.
+        <_ as AmbiguousIfUnpin<_>>::check(&$value);
+    }};
 }
+pub(crate) use assert_not_unpin;
 
 pub(crate) struct WakeFlag(AtomicBool);
 
@@ -54,6 +54,11 @@ impl Wake for WakeFlag {
     fn wake(self: Arc<Self>) {
         self.0.store(true, Ordering::Relaxed);
     }
+}
+
+/// Shared queue that feeds a [`queued_stream()`].
+pub(crate) fn new_queue<T>(items: impl IntoIterator<Item = T>) -> Rc<RefCell<VecDeque<T>>> {
+    Rc::new(RefCell::new(items.into_iter().collect()))
 }
 
 /// Stream that yields the items pushed into the queue.
