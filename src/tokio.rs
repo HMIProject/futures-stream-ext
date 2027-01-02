@@ -15,7 +15,7 @@ pub type TokioIntervalThrottler = crate::IntervalThrottler<tokio::time::Sleep>;
 /// Falls back to a deadline in the far future on overflow, roughly 30 years
 /// from `now` like [`tokio::time::sleep()`].
 fn deadline_after(now: Instant, delay: Duration) -> Instant {
-    const FAR_FUTURE: Duration = Duration::from_secs(86400 * 365 * 30);
+    const FAR_FUTURE: Duration = Duration::from_hours(24 * 365 * 30);
     now.checked_add(delay).unwrap_or_else(|| now + FAR_FUTURE)
 }
 

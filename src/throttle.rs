@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use std::{
+    debug_assert_matches,
     num::NonZeroUsize,
     pin::Pin,
     task::{Context, Poll, ready},
@@ -264,7 +265,7 @@ impl<S: Sleep> Throttler for IntervalThrottler<S> {
             sleep,
             state,
         } = self.project();
-        debug_assert!(matches!(state, IntervalThrottlerState::Idle));
+        debug_assert_matches!(state, IntervalThrottlerState::Idle);
         *state = match edge {
             // The first tick is ready immediately.
             IntervalEdge::Leading => IntervalThrottlerState::TickReady,

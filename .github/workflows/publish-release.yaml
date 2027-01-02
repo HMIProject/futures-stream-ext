@@ -3,6 +3,7 @@
 
 # yaml-language-server: $schema=https://json.schemastore.org/github-workflow
 
+# Same as file name.
 name: publish-release
 
 permissions:
@@ -19,9 +20,13 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust toolchain
+        # Pinning to a commit hash requires an explicit toolchain.
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
