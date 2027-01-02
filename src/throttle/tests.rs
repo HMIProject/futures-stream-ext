@@ -11,6 +11,7 @@ use std::{
 
 use futures_util::{StreamExt as _, stream};
 
+use super::MAX_POSTPONED_COUNT;
 use crate::{
     StreamExt as _, Throttler,
     test_util::{new_queue, poll_next, queued_stream},
@@ -47,6 +48,69 @@ async fn throttle_should_pass_through_all_items_if_always_ready() {
         .collect::<Vec<_>>()
         .await;
     assert_eq!(vec![1, 2, 3], actual);
+}
+
+/// A [`Throttler`] that is always ready and skips ready items.
+///
+/// Checks that each tick is completed before polling for the next one.
+#[derive(Debug, Default)]
+struct SkipReadyThrottler {
+    tick_ready: bool,
+}
+
+impl Throttler for SkipReadyThrottler {
+    fn poll_tick(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<()> {
+        let Self { tick_ready } = &mut *self;
+        assert!(!*tick_ready, "on_tick not called");
+        *tick_ready = true;
+        Poll::Ready(())
+    }
+
+    fn on_first_item(self: Pin<&mut Self>) {}
+
+    fn on_tick(mut self: Pin<&mut Self>, _item_yielded: bool) {
+        let Self { tick_ready } = &mut *self;
+        assert!(*tick_ready, "no tick ready");
+        *tick_ready = false;
+    }
+
+    fn skip_ready_items(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn throttle_should_skip_all_ready_items_if_requested() {
+    let queue = new_queue([1, 2, 3]);
+    let mut stream = queued_stream(&queue).throttle(SkipReadyThrottler::default());
+    assert_eq!(poll_next(&mut stream), Poll::Pending);
+    assert_eq!(poll_next(&mut stream), Poll::Pending);
+    assert_eq!(poll_next(&mut stream), Poll::Pending);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some(3)));
+    assert_eq!(poll_next(&mut stream), Poll::Pending);
+}
+
+#[tokio::test]
+async fn throttle_should_yield_last_item_after_skipping_ready_items() {
+    let actual = stream::iter([1, 2, 3])
+        .throttle(SkipReadyThrottler::default())
+        .collect::<Vec<_>>()
+        .await;
+    assert_eq!(vec![3], actual);
+}
+
+#[tokio::test]
+async fn throttle_should_limit_skipping_of_ready_items() {
+    // The input stream is always ready and never finishes.
+    let actual = stream::iter(0..)
+        .throttle(SkipReadyThrottler::default())
+        .take(2)
+        .collect::<Vec<_>>()
+        .await;
+    assert_eq!(
+        vec![MAX_POSTPONED_COUNT, 2 * MAX_POSTPONED_COUNT + 1],
+        actual
+    );
 }
 
 /// A [`Throttler`] that is ready while the shared flag is set.

@@ -324,3 +324,31 @@ async fn should_keep_the_fixed_schedule_and_skip_missed_periods_if_polled_late()
     // original schedule at 40 ms, not 10 ms after the late poll at 45 ms.
     assert_eq!(vec![10, 35, 40, 50], tick_millis);
 }
+
+#[tokio::test(start_paused = true)]
+async fn should_yield_the_latest_item_if_the_consumer_is_slower_than_the_period() {
+    for (edge, expected) in [
+        (
+            IntervalEdge::Leading,
+            [(0, 0), (25, 25), (50, 50), (75, 75)],
+        ),
+        (
+            IntervalEdge::Trailing,
+            [(10, 10), (35, 35), (60, 60), (85, 85)],
+        ),
+    ] {
+        // Item `n` arrives after `n` milliseconds.
+        let started_at = Instant::now();
+        let mut throttled = pin!(
+            alternating_delay_stream(started_at, ms(1), ms(1))
+                .throttle(TokioIntervalThrottler::new(ms(10), edge))
+        );
+        let mut actual = Vec::new();
+        while actual.len() < expected.len() {
+            let item = throttled.next().await.unwrap();
+            actual.push((started_at.elapsed().as_millis(), item));
+            sleep(ms(25)).await;
+        }
+        assert_eq!(expected, actual.as_slice());
+    }
+}

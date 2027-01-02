@@ -229,10 +229,12 @@ pub trait StreamExt: Stream {
     ///
     /// See [Polling ready items](StreamExt#polling-ready-items) for choosing
     /// the `max_ready_count` of [`Throttle::yield_after()`]. Its value only
-    /// affects which items are yielded if the throttler is ready while multiple items are ready at the
-    /// same time: [`NonZeroUsize::MIN`] yields the first one, a greater value the
-    /// latest of up to `max_ready_count` items. See [`IntervalThrottler`]
-    /// for the impact on interval throttling and a marble diagram.
+    /// affects which items are yielded if the throttler is ready while multiple
+    /// items are ready at the same time: [`NonZeroUsize::MIN`] yields the first
+    /// one, a greater value the latest of up to `max_ready_count` items. It has no
+    /// effect if the throttler skips all ready items, see
+    /// [`Throttler::skip_ready_items()`]. See [`IntervalThrottler`] for the impact
+    /// on interval throttling and a marble diagram.
     ///
     /// # Difference to tokio-stream's `throttle()`
     ///

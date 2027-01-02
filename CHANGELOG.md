@@ -10,6 +10,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `Throttler::skip_ready_items()` controls if `Throttle` skips all ready items of the input stream
+  before yielding the latest one. It returns `false` by default.
+
 ### Changed
 
 - **Breaking:** The minimum supported Rust version is 1.97.
@@ -24,6 +29,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   that item was pending.
 - `debounce()` with a zero delay yields every item, as documented. It discarded most of the items
   that were ready at the same time, unless the Tokio clock was paused.
+- `Throttle` with an `IntervalThrottler` yields the latest item at the end of each interval, even if
+  the consumer is slower than the period. By default, it yielded a growing backlog of outdated
+  items.
 
 ## [0.7.2] - 2026-12-29
 
