@@ -298,7 +298,8 @@ where
 /// Filters out subsequent/adjacent items with the same key, if any.
 ///
 /// Items without a key are passed through and interrupt the sequence.
-/// Keeps the last key after an interruption to reuse its allocation.
+/// Keeps the last key after an interruption to reuse its allocation, and to not
+/// clone the next key if it is equal.
 #[derive(Debug)]
 struct BySomeKeyState<K, F> {
     last_key: Option<K>,
@@ -316,11 +317,9 @@ where
             self.interrupted = true;
             return true;
         };
+        let is_different = filter_dedup_by(&mut self.last_key, next_key, K::eq);
         // The first key after an interruption is always passed through.
-        let interrupted = mem::take(&mut self.interrupted);
-        filter_dedup_by(&mut self.last_key, next_key, |last_key, next_key| {
-            !interrupted && last_key == next_key
-        })
+        mem::take(&mut self.interrupted) || is_different
     }
 }
 

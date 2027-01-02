@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: The futures-stream-ext authors
 // SPDX-License-Identifier: MPL-2.0
 
-use std::{pin::pin, time::Duration};
+use std::{fmt::Debug, pin::pin, time::Duration};
 
 use futures_util::{Stream, StreamExt as _, stream};
 use tokio::time::{Instant, sleep};
@@ -250,67 +250,53 @@ fn finish_test_configs() -> impl Iterator<Item = (Duration, IntervalEdge)> {
         })
 }
 
-/// Throttles the input stream and collects all items.
+/// Throttles the input stream and collects all items with their emission time.
 ///
 /// Runs both with [`tokio::time::Sleep`] and [`DefaultResetSleep`], which
 /// must produce the same results.
-async fn collect_throttled(
-    stream: impl Stream<Item = ()> + Clone,
+async fn collect_throttled<T: Debug + PartialEq>(
+    stream: impl Stream<Item = T> + Clone,
     period: Duration,
     edge: IntervalEdge,
-) -> Vec<()> {
-    let collected = stream
+) -> Vec<(u128, T)> {
+    let throttled = stream
         .clone()
-        .throttle(TokioIntervalThrottler::new(period, edge))
-        .collect::<Vec<_>>()
-        .await;
+        .throttle(TokioIntervalThrottler::new(period, edge));
+    let collected = collect_with_millis(Instant::now(), throttled).await;
+    let throttled = stream.throttle(IntervalThrottler::<DefaultResetSleep>::new(period, edge));
     assert_eq!(
         collected,
-        stream
-            .throttle(IntervalThrottler::<DefaultResetSleep>::new(period, edge))
-            .collect::<Vec<_>>()
-            .await
+        collect_with_millis(Instant::now(), throttled).await
     );
     collected
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn should_finish_on_empty_input_stream() {
     for (period, edge) in finish_test_configs() {
         let actual = collect_throttled(stream::empty(), period, edge).await;
-        assert_eq!(Vec::<()>::new(), actual);
+        assert_eq!(Vec::<(u128, ())>::new(), actual);
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn should_finish_after_non_empty_input_stream_has_completed() {
     for (period, edge) in finish_test_configs() {
         let actual = collect_throttled(stream::iter([()]), period, edge).await;
-        assert_eq!(vec![()], actual);
+        let expected_millis = match edge {
+            IntervalEdge::Leading => 0,
+            IntervalEdge::Trailing => period.as_millis(),
+        };
+        assert_eq!(vec![(expected_millis, ())], actual);
     }
-}
-
-async fn drain_always_ready_input_stream_with_sleep<S: Sleep>() -> Vec<(u128, usize)> {
-    let period = ms(10);
-    let edge = IntervalEdge::Trailing;
-    let started_at = Instant::now();
-    let throttled = stream::iter(0..5).throttle(IntervalThrottler::<S>::new(period, edge));
-    collect_with_millis(started_at, throttled).await
 }
 
 #[tokio::test(start_paused = true)]
 async fn should_drain_an_always_ready_input_stream_between_ticks() {
     // All items are ready immediately and only the last one is yielded
     // after the first interval has elapsed.
-    let expected = vec![(10, 4)];
-    assert_eq!(
-        expected,
-        drain_always_ready_input_stream_with_sleep::<tokio::time::Sleep>().await
-    );
-    assert_eq!(
-        expected,
-        drain_always_ready_input_stream_with_sleep::<DefaultResetSleep>().await
-    );
+    let actual = collect_throttled(stream::iter(0..5), ms(10), IntervalEdge::Trailing).await;
+    assert_eq!(vec![(10, 4)], actual);
 }
 
 /// Only for [`tokio::time::Sleep`], which keeps a fixed schedule.

@@ -1,13 +1,7 @@
 // SPDX-FileCopyrightText: The futures-stream-ext authors
 // SPDX-License-Identifier: MPL-2.0
 
-use std::{
-    cell::{Cell, RefCell},
-    collections::VecDeque,
-    pin::pin,
-    rc::Rc,
-    task::Poll,
-};
+use std::{cell::Cell, pin::pin, rc::Rc, task::Poll};
 
 use futures_util::{
     Stream as _, StreamExt as _,
@@ -16,7 +10,7 @@ use futures_util::{
 
 use crate::{
     DefaultItem, MakeItem, StreamExt as _,
-    test_util::{assert_not_unpin, poll_next, queued_stream},
+    test_util::{assert_not_unpin, new_queue, poll_next, queued_stream},
 };
 
 #[test]
@@ -50,13 +44,10 @@ fn end_with_accepts_default_item() {
 
 #[test]
 fn end_with_creates_final_item_only_after_stream_ended() {
-    let created = Rc::new(Cell::new(false));
-    let mut stream = stream::iter([1]).chain(stream::pending()).end_with({
-        let created = Rc::clone(&created);
-        move || {
-            created.set(true);
-            0
-        }
+    let created = Cell::new(false);
+    let mut stream = stream::iter([1]).chain(stream::pending()).end_with(|| {
+        created.set(true);
+        0
     });
     assert_eq!(poll_next(&mut stream), Poll::Ready(Some(1)));
     assert_eq!(poll_next(&mut stream), Poll::Pending);
@@ -66,7 +57,7 @@ fn end_with_creates_final_item_only_after_stream_ended() {
 #[test]
 fn end_with_accepts_streams_that_are_not_unpin() {
     let inner = stream::once(async { 1 });
-    assert_not_unpin(&inner);
+    assert_not_unpin!(inner);
     let mut stream = pin!(inner.end_with(|| 0));
     assert_eq!(poll_next(&mut stream), Poll::Ready(Some(1)));
     assert_eq!(poll_next(&mut stream), Poll::Ready(Some(0)));
@@ -91,13 +82,10 @@ fn end_with_if_nonempty_yields_final_item_after_nonempty_stream_ended() {
 
 #[test]
 fn end_with_if_nonempty_keeps_empty_stream_empty() {
-    let created = Rc::new(Cell::new(false));
-    let mut stream = stream::empty().end_with_if_nonempty({
-        let created = Rc::clone(&created);
-        move || {
-            created.set(true);
-            0
-        }
+    let created = Cell::new(false);
+    let mut stream = stream::empty().end_with_if_nonempty(|| {
+        created.set(true);
+        0
     });
     assert_eq!(stream.size_hint(), (0, Some(0)));
     assert!(!stream.is_terminated());
@@ -109,7 +97,7 @@ fn end_with_if_nonempty_keeps_empty_stream_empty() {
 
 #[test]
 fn end_with_if_nonempty_size_hint_of_unknown_stream() {
-    let queue = Rc::new(RefCell::new(VecDeque::from([1])));
+    let queue = new_queue([1]);
     let mut stream = queued_stream(&queue).end_with_if_nonempty(|| 0);
     assert_eq!(stream.size_hint(), (0, None));
     assert_eq!(poll_next(&mut stream), Poll::Ready(Some(1)));
@@ -118,15 +106,12 @@ fn end_with_if_nonempty_size_hint_of_unknown_stream() {
 
 #[test]
 fn end_with_if_nonempty_creates_final_item_only_after_stream_ended() {
-    let created = Rc::new(Cell::new(false));
+    let created = Cell::new(false);
     let mut stream = stream::iter([1])
         .chain(stream::pending())
-        .end_with_if_nonempty({
-            let created = Rc::clone(&created);
-            move || {
-                created.set(true);
-                0
-            }
+        .end_with_if_nonempty(|| {
+            created.set(true);
+            0
         });
     assert_eq!(poll_next(&mut stream), Poll::Ready(Some(1)));
     assert_eq!(poll_next(&mut stream), Poll::Pending);
@@ -136,7 +121,7 @@ fn end_with_if_nonempty_creates_final_item_only_after_stream_ended() {
 #[test]
 fn end_with_if_nonempty_accepts_streams_that_are_not_unpin() {
     let inner = stream::once(async { 1 });
-    assert_not_unpin(&inner);
+    assert_not_unpin!(inner);
     let mut stream = pin!(inner.end_with_if_nonempty(|| 0));
     assert_eq!(poll_next(&mut stream), Poll::Ready(Some(1)));
     assert_eq!(poll_next(&mut stream), Poll::Ready(Some(0)));
@@ -234,7 +219,7 @@ fn default_if_empty_with_stays_pending_after_items_while_stream_is_pending() {
 
 #[test]
 fn end_with_should_drop_stream_before_creating_final_item() {
-    let queue = Rc::new(RefCell::new(VecDeque::from([Some(1), None])));
+    let queue = new_queue([Some(1), None]);
     let mut stream = queued_stream(&queue).end_with({
         let queue = Rc::downgrade(&queue);
         move || u32::try_from(queue.strong_count()).unwrap()

@@ -3,7 +3,6 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::VecDeque,
     num::NonZeroUsize,
     pin::Pin,
     rc::Rc,
@@ -14,7 +13,7 @@ use futures_util::{StreamExt as _, stream};
 
 use crate::{
     StreamExt as _, Throttler,
-    test_util::{poll_next, queued_stream},
+    test_util::{new_queue, poll_next, queued_stream},
 };
 
 /// A [`Throttler`] that is always ready.
@@ -70,7 +69,7 @@ impl Throttler for ManualThrottler {
 
 #[test]
 fn throttle_should_drop_input_stream_while_last_item_is_pending() {
-    let queue = Rc::new(RefCell::new(VecDeque::from([Some(1), None])));
+    let queue = new_queue([Some(1), None]);
     let tick_ready = Rc::new(Cell::new(false));
     let mut stream = queued_stream(&queue)
         .throttle(ManualThrottler(Rc::clone(&tick_ready)))

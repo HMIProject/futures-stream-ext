@@ -47,9 +47,6 @@ pub trait Sleep: Future<Output = ()> + Sized {
 #[must_use]
 pub fn next_period_delay(elapsed: Duration, period: Duration) -> Duration {
     assert!(!period.is_zero());
-    if elapsed < period {
-        return period.saturating_sub(elapsed);
-    }
     // Skip missed periods and align with the schedule.
     let behind = Duration::from_nanos_u128(elapsed.as_nanos() % period.as_nanos());
     period.saturating_sub(behind)

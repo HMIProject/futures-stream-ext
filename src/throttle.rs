@@ -5,11 +5,11 @@ use std::{
     debug_assert_matches,
     num::NonZeroUsize,
     pin::Pin,
-    task::{Context, Poll, ready},
+    task::{Context, Poll},
     time::Duration,
 };
 
-use futures_util::{Stream, StreamExt as _, stream::Fuse};
+use futures_util::Stream;
 use pin_project_lite::pin_project;
 
 use crate::{
@@ -68,7 +68,7 @@ pin_project! {
         // `None` after the input stream ended to release its resources early,
         // while the last item might still be pending.
         #[pin]
-        stream: Option<Fuse<St>>,
+        stream: Option<St>,
         // `None` after the throttled stream ended or yielded its last item,
         // e.g. to not wake up the task needlessly later.
         #[pin]
@@ -82,9 +82,9 @@ pin_project! {
 }
 
 impl<St: Stream, Th> Throttle<St, Th> {
-    pub(crate) fn new(stream: St, throttler: Th) -> Self {
+    pub(crate) const fn new(stream: St, throttler: Th) -> Self {
         Self {
-            stream: Some(stream.fuse()),
+            stream: Some(stream),
             throttler: Some(throttler),
             max_ready_count: NonZeroUsize::MIN,
             pending_item: None,
@@ -130,21 +130,20 @@ where
             *this.pending_item = Some(latest_item);
         }
 
-        if this.stream.is_none() {
-            // Stream has finished.
-            if this.pending_item.is_some() {
-                // Yield the last pending item when the throttler is ready.
-                ready!(throttler.as_mut().poll_tick(cx));
-                throttler.on_tick(true);
-            }
+        let stream_ended = this.stream.is_none();
+        if stream_ended && this.pending_item.is_none() {
             this.throttler.set(None);
-            return Poll::Ready(this.pending_item.take());
+            return Poll::Ready(None);
         }
 
         if throttler.as_mut().poll_tick(cx).is_ready() {
             let yielded_item = this.pending_item.take();
             throttler.on_tick(yielded_item.is_some());
             *this.throttler_idle = yielded_item.is_none();
+            if stream_ended {
+                // The last item is about to be yielded.
+                this.throttler.set(None);
+            }
             if yielded_item.is_some() {
                 return Poll::Ready(yielded_item);
             }
@@ -155,11 +154,11 @@ where
 
 #[derive(Debug, Clone, Copy)]
 enum IntervalThrottlerState {
-    /// No items are pending.
+    /// No interval is running until the first item arrives.
     Idle,
-    /// Items are pending and the next tick is ready immediately.
+    /// The next tick is ready immediately.
     TickReady,
-    /// Items are pending and the next tick is ready when `sleep` has elapsed.
+    /// The next tick is ready when `sleep` has elapsed.
     Sleeping,
 }
 

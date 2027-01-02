@@ -7,13 +7,10 @@ use std::{
     task::{Context, Poll},
 };
 
-use futures_util::{
-    Stream, StreamExt as _,
-    stream::{Fuse, FusedStream},
-};
+use futures_util::{Stream, stream::FusedStream};
 use pin_project_lite::pin_project;
 
-use crate::poll::{pending_and_wake_if, poll_input};
+use crate::poll::{input_size_hint, pending_and_wake_if, poll_input};
 
 #[cfg(doc)]
 use super::StreamExt;
@@ -37,9 +34,9 @@ pin_project! {
         // `None` after the input stream ended, or after the combined stream ended,
         // to release its resources early.
         #[pin]
-        first: Option<Fuse<St1>>,
+        first: Option<St1>,
         #[pin]
-        second: Option<Fuse<St2>>,
+        second: Option<St2>,
 
         // `None` until the input stream yielded its first item.
         latest_first: Option<St1::Item>,
@@ -52,18 +49,18 @@ pin_project! {
 }
 
 impl<St1: Stream, St2: Stream> CombineLatest<St1, St2> {
-    pub(super) fn new(first: St1, second: St2) -> Self {
+    pub(super) const fn new(first: St1, second: St2) -> Self {
         Self::with_mode(first, second, Mode::Latched)
     }
 
-    pub(super) fn new_scoped(first: St1, second: St2) -> Self {
+    pub(super) const fn new_scoped(first: St1, second: St2) -> Self {
         Self::with_mode(first, second, Mode::Scoped)
     }
 
-    fn with_mode(first: St1, second: St2, mode: Mode) -> Self {
+    const fn with_mode(first: St1, second: St2, mode: Mode) -> Self {
         Self {
-            first: Some(first.fuse()),
-            second: Some(second.fuse()),
+            first: Some(first),
+            second: Some(second),
             latest_first: None,
             latest_second: None,
             mode,
@@ -95,9 +92,9 @@ impl<St1: Stream, St2: Stream> CombineLatest<St1, St2> {
         match self.mode {
             Mode::Latched => {
                 // An input stream that ended empty never provides an item to combine.
-                let first_done = first_ended && (second_ended || self.latest_first.is_none());
-                let second_done = second_ended && self.latest_second.is_none();
-                first_done || second_done
+                let first_ended_empty = first_ended && self.latest_first.is_none();
+                let second_ended_empty = second_ended && self.latest_second.is_none();
+                (first_ended && second_ended) || first_ended_empty || second_ended_empty
             }
             Mode::Scoped => first_ended || second_ended,
         }
@@ -112,11 +109,6 @@ impl<St1: Stream, St2: Stream> CombineLatest<St1, St2> {
         *this.latest_first = None;
         *this.latest_second = None;
     }
-}
-
-/// The size hint of an input stream, which is empty after it ended.
-fn input_size_hint<St: Stream>(input: Option<&Fuse<St>>) -> (usize, Option<usize>) {
-    input.map_or((0, Some(0)), Stream::size_hint)
 }
 
 impl<St1, St2> Stream for CombineLatest<St1, St2>

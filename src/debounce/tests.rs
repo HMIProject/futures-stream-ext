@@ -1,38 +1,21 @@
 // SPDX-FileCopyrightText: The futures-stream-ext authors
 // SPDX-License-Identifier: MPL-2.0
 
-use std::{
-    cell::RefCell,
-    collections::VecDeque,
-    num::NonZeroUsize,
-    pin::Pin,
-    rc::Rc,
-    task::{Context, Poll},
-    time::Duration,
-};
+use std::{num::NonZeroUsize, rc::Rc, task::Poll, time::Duration};
 
 use futures_util::{StreamExt as _, stream};
 
 use crate::{
     Sleep, StreamExt as _,
-    test_util::{poll_next, queued_stream},
+    test_util::{new_queue, poll_next, queued_stream},
 };
 
 /// A [`Sleep`] that is ready immediately.
-#[derive(Debug)]
-struct NoSleep;
-
-impl Future for NoSleep {
-    type Output = ();
-
-    fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
-        Poll::Ready(())
-    }
-}
+type NoSleep = std::future::Ready<()>;
 
 impl Sleep for NoSleep {
     fn sleep(_duration: Duration) -> Self {
-        Self
+        std::future::ready(())
     }
 }
 
@@ -78,7 +61,7 @@ fn debounce_with_sleep_should_drop_sleep_after_stream_ended() {
 
 #[test]
 fn debounce_with_sleep_should_drop_input_stream_when_yielding_last_item() {
-    let queue = Rc::new(RefCell::new(VecDeque::from([Some(1), None])));
+    let queue = new_queue([Some(1), None]);
     let mut stream = queued_stream(&queue)
         .debounce_with_sleep::<NoSleep>(Duration::ZERO)
         .yield_after(NonZeroUsize::MAX);

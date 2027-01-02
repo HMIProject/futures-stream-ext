@@ -138,7 +138,8 @@ pub trait StreamExt: Stream {
     /// key from the item and may return `None`. Items without a key are passed
     /// through and interrupt the sequence: the next item with a key is passed
     /// through, even if its key equals the last one. Each passed through key is
-    /// cloned once and stored until it is replaced by the next different key.
+    /// cloned at most once and stored until it is replaced by the next different
+    /// key.
     ///
     /// Filters a [`Result`] stream by its `Ok` or `Err` values:
     ///
@@ -289,9 +290,10 @@ pub trait StreamExt: Stream {
     /// # Choosing `max_ready_count`
     ///
     /// See [Polling ready items](StreamExt#polling-ready-items) and
-    /// [`SwitchMap::yield_after()`]. Unlike for the other combinators, the value affects the result whenever the outer stream
-    /// yields multiple items at the same time. Only the inner stream of the
-    /// latest of up to `max_ready_count` ready outer items is created.
+    /// [`SwitchMap::yield_after()`]. The value affects the result whenever the
+    /// outer stream yields multiple items at the same time. Only the inner
+    /// stream of the latest of up to `max_ready_count` ready outer items is
+    /// created.
     /// With [`NonZeroUsize::MIN`], an inner stream is created for every outer
     /// item and polled once before switching to the next one. It may yield
     /// items, although a newer outer item is already ready:

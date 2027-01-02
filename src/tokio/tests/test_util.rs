@@ -3,11 +3,7 @@
 
 //! Shared test utilities with a paused Tokio clock.
 
-use std::{
-    pin::Pin,
-    task::{Context, Poll},
-    time::Duration,
-};
+use std::{pin::Pin, time::Duration};
 
 use futures_util::{Stream, StreamExt as _, stream};
 use tokio::time::{Instant, sleep_until};
@@ -23,20 +19,11 @@ pub(super) const fn ms(millis: u64) -> Duration {
 ///
 /// Exercises the default implementations of [`Sleep::reset()`] and
 /// [`Sleep::reset_next_period()`].
-#[derive(Debug)]
-pub(super) struct DefaultResetSleep(Pin<Box<tokio::time::Sleep>>);
-
-impl Future for DefaultResetSleep {
-    type Output = ();
-
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        self.0.as_mut().poll(cx)
-    }
-}
+pub(super) type DefaultResetSleep = Pin<Box<tokio::time::Sleep>>;
 
 impl Sleep for DefaultResetSleep {
     fn sleep(duration: Duration) -> Self {
-        Self(Box::pin(tokio::time::sleep(duration)))
+        Box::pin(tokio::time::sleep(duration))
     }
 }
 

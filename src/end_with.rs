@@ -10,7 +10,7 @@ use std::{
 use futures_util::{Stream, stream::FusedStream};
 use pin_project_lite::pin_project;
 
-use crate::MakeItem;
+use crate::{MakeItem, poll::input_size_hint};
 
 #[cfg(doc)]
 use super::StreamExt;
@@ -122,7 +122,7 @@ where
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        let (lower, upper) = self.stream.as_ref().map_or((0, Some(0)), Stream::size_hint);
+        let (lower, upper) = input_size_hint(self.stream.as_ref());
         if self.make_item.is_none() {
             return (lower, upper);
         }
@@ -144,7 +144,7 @@ where
     F: MakeItem<St::Item>,
 {
     fn is_terminated(&self) -> bool {
-        self.stream.is_none() && self.make_item.is_none()
+        self.stream.is_none()
     }
 }
 
