@@ -14,6 +14,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `Throttler::skip_ready_items()` controls if `Throttle` skips all ready items of the input stream
   before yielding the latest one. It returns `false` by default.
+- `Sleep::is_overdue()` returns `true` if the deadline has passed, even if the runtime has not
+  completed the sleep yet. It returns `false` by default.
 
 ### Changed
 
@@ -32,6 +34,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Throttle` with an `IntervalThrottler` yields the latest item at the end of each interval, even if
   the consumer is slower than the period. By default, it yielded a growing backlog of outdated
   items.
+- `Debounce` no longer discards an item whose delay has elapsed if a newer item is ready when the
+  stream is polled late, e.g. on a busy executor.
 
 ## [0.7.2] - 2026-12-29
 

@@ -31,6 +31,19 @@ pub trait Sleep: Future<Output = ()> + Sized {
     fn reset_next_period(self: Pin<&mut Self>, period: Duration) {
         self.reset(period);
     }
+
+    /// Returns `true` if the deadline has passed, even if polling the sleep
+    /// would still return `Pending`.
+    ///
+    /// Runtimes might complete a sleep only after their timers have been
+    /// processed, which is delayed while the executor is busy.
+    ///
+    /// The default implementation returns `false`, i.e. only polling the sleep
+    /// reveals if it has elapsed. Implementations that know their deadline
+    /// should override it.
+    fn is_overdue(&self) -> bool {
+        false
+    }
 }
 
 /// Delay until the next deadline on a fixed schedule with missed periods skipped.

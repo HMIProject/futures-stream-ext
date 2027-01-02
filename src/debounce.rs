@@ -87,6 +87,12 @@ where
             mut sleep,
         } = self.project();
 
+        // If polled late, a newer item might already be ready after the delay has
+        // elapsed. It must not replace the pending item.
+        if pending_item.is_some() && poll_delay(sleep.as_mut(), cx).is_ready() {
+            return Poll::Ready(pending_item.take());
+        }
+
         let (latest_item, stream_maybe_ready) = poll_input(stream.as_mut(), cx, *max_ready_count);
 
         // Replace the pending item.
@@ -118,14 +124,22 @@ where
             return Poll::Pending;
         }
 
-        let sleep = sleep
-            .as_pin_mut()
-            .expect("sleep must exist while an item is pending");
-        if sleep.poll(cx).is_ready() {
+        if poll_delay(sleep, cx).is_ready() {
             return Poll::Ready(pending_item.take());
         }
         pending_and_wake_if(cx, stream_maybe_ready)
     }
+}
+
+/// Polls the delay of the pending item.
+fn poll_delay<S: Sleep>(sleep: Pin<&mut Option<S>>, cx: &mut Context<'_>) -> Poll<()> {
+    let sleep = sleep
+        .as_pin_mut()
+        .expect("sleep must exist while an item is pending");
+    if sleep.is_overdue() {
+        return Poll::Ready(());
+    }
+    sleep.poll(cx)
 }
 
 #[cfg(test)]
