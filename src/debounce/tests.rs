@@ -1,7 +1,13 @@
 // SPDX-FileCopyrightText: The futures-stream-ext authors
 // SPDX-License-Identifier: MPL-2.0
 
-use std::{num::NonZeroUsize, rc::Rc, task::Poll, time::Duration};
+use std::{
+    num::NonZeroUsize,
+    pin::Pin,
+    rc::Rc,
+    task::{Context, Poll},
+    time::Duration,
+};
 
 use futures_util::{StreamExt as _, stream};
 
@@ -51,8 +57,35 @@ async fn debounce_with_sleep_should_emit_every_item_with_zero_delay_and_min_read
 }
 
 #[test]
+fn debounce_with_sleep_should_not_sleep_with_zero_delay() {
+    /// A [`Sleep`] that must not be used.
+    #[derive(Debug)]
+    enum NeverSleep {}
+
+    impl Future for NeverSleep {
+        type Output = ();
+
+        fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<()> {
+            match *self {}
+        }
+    }
+
+    impl Sleep for NeverSleep {
+        fn sleep(duration: Duration) -> Self {
+            panic!("should not sleep for {duration:?}");
+        }
+    }
+
+    let queue = new_queue([1, 2]);
+    let mut stream = queued_stream(&queue).debounce_with_sleep::<NeverSleep>(Duration::ZERO);
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some(1)));
+    assert_eq!(poll_next(&mut stream), Poll::Ready(Some(2)));
+    assert_eq!(poll_next(&mut stream), Poll::Pending);
+}
+
+#[test]
 fn debounce_with_sleep_should_drop_sleep_after_stream_ended() {
-    let mut stream = stream::iter([1]).debounce_with_sleep::<NoSleep>(Duration::ZERO);
+    let mut stream = stream::iter([1]).debounce_with_sleep::<NoSleep>(Duration::from_millis(1));
     assert_eq!(poll_next(&mut stream), Poll::Ready(Some(1)));
     assert!(format!("{stream:?}").contains("sleep: Some("));
     assert_eq!(poll_next(&mut stream), Poll::Ready(None));

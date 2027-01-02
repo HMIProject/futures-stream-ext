@@ -105,6 +105,11 @@ where
         }
 
         if restart_delay {
+            if delay.is_zero() {
+                // No debouncing. Even a sleep with a zero duration might not be
+                // ready when polled for the first time.
+                return Poll::Ready(pending_item.take());
+            }
             reset_or_sleep(sleep.as_mut(), *delay);
         }
 
